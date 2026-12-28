@@ -9,6 +9,12 @@ homepage: https://logixa-lx.vercel.app/
 documentation: https://logixa-lx.vercel.app/
 issue_tracker: https://github.com/Mostafa-Falcon/logixa_state/issues
 repository: https://github.com/Mostafa-Falcon/logixa_state
+topics:
+  - state-management
+  - reactive
+  - signals
+  - flutter
+  - dart
 
 environment:
   sdk: ^3.8.0
