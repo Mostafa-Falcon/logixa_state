@@ -1,0 +1,61 @@
+name: Publish to pub.dev
+
+# Manual, approval-gated release.
+#
+# Uses pub.dev's OIDC trusted publishing: the `id-token: write` permission lets
+# the pub.dev-issued short-lived token authenticate the upload, so the repository
+# never stores a long-lived secret. Configure the trusted publisher in the
+# pub.dev admin panel first:
+#   https://pub.dev/packages/logixa_state/admin/publisher
+#
+# The `flutter-release` environment must exist in GitHub with required
+# reviewers, so a publish never starts without a human approval click.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref (tag or branch) to publish from
+        required: true
+        default: main
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish logixa_state
+    runs-on: ubuntu-latest
+    environment:
+      name: flutter-release
+      url: https://pub.dev/packages/logixa_state
+    permissions:
+      contents: read
+      id-token: write # Required for pub.dev OIDC trusted publishing.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Check Dart formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Analyze package
+        run: flutter analyze --fatal-infos
+      - name: Run package tests
+        run: flutter test
+      - name: Verify the archive before publishing
+        run: dart pub publish --dry-run
+      - name: Publish
+        # The OIDC token is exchanged for a short-lived pub.dev credential.
+        # No long-lived secret is stored in the repository.
+        run: dart pub publish --force
