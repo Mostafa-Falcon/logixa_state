@@ -1,0 +1,25 @@
+name: logixa_state
+description: >-
+  Predictable, scoped reactive state management for Dart and Flutter combining
+  fine-grained signals, widget-tree dependency scoping, and structured logging
+  observability without global mutable singletons.
+version: 1.0.1
+license: MIT
+homepage: https://logixa-lx.vercel.app/
+documentation: https://logixa-lx.vercel.app/
+issue_tracker: https://github.com/Mostafa-Falcon/logixa_state/issues
+repository: https://github.com/Mostafa-Falcon/logixa_state
+
+environment:
+  sdk: ^3.8.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  meta: ^1.16.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^10.2.0

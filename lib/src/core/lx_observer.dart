@@ -1,0 +1,169 @@
+import 'package:logixa_state/src/core/lx_disposable.dart';
+import 'package:meta/meta.dart';
+
+/// Structured record describing a state transition inside an `LxSignal` or
+/// `LxComputed`.
+@immutable
+class LxStateChange<T> {
+  /// Creates an [LxStateChange] transition descriptor.
+  const LxStateChange({
+    required this.label,
+    required this.previousValue,
+    required this.nextValue,
+    required this.ownerType,
+    required this.timestamp,
+  });
+
+  /// Debug label of the changed signal.
+  final String label;
+
+  /// Previous state value before mutation.
+  final T previousValue;
+
+  /// New state value after mutation.
+  final T nextValue;
+
+  /// Type of the owning store or signal.
+  final Type ownerType;
+
+  /// UTC timestamp of the mutation.
+  final DateTime timestamp;
+
+  /// Serializes this transition into a structured map compatible with
+  /// `logixa_logger` context payloads.
+  Map<String, Object?> toStructuredMap() => <String, Object?>{
+    'label': label,
+    'owner': ownerType.toString(),
+    'previous': previousValue?.toString(),
+    'next': nextValue?.toString(),
+    'timestamp': timestamp.toIso8601String(),
+  };
+}
+
+/// Global observer contract inspired by `BlocObserver` for centralized audit
+/// logging, analytics, and error reporting.
+abstract class LxStateObserver {
+  /// Const constructor for subclasses.
+  const LxStateObserver();
+
+  /// Called when an [LxStore] initializes.
+  void onCreate(LxDisposable store) {}
+
+  /// Called whenever an observed signal or computed value changes.
+  void onChange(LxStateChange<Object?> change) {}
+
+  /// Called when a computed evaluator or async signal throws.
+  void onError(
+    LxDisposable? owner,
+    Object error,
+    StackTrace stackTrace, {
+    String? label,
+  }) {}
+
+  /// Called when an [LxStore] is disposed.
+  void onDispose(LxDisposable store) {}
+}
+
+/// Callback signature used by [LxCallbackStateObserver].
+typedef LxStateAuditSink =
+    void Function(
+      String event,
+      Map<String, Object?> context, {
+      Object? error,
+      StackTrace? stackTrace,
+    });
+
+/// Adapter that emits every [LxStateObserver] lifecycle event to a structured
+/// logging sink such as `logixa_logger`.
+class LxCallbackStateObserver extends LxStateObserver {
+  /// Creates an observer forwarding state lifecycle records to [sink].
+  const LxCallbackStateObserver(
+    this.sink, {
+    this.logChanges = true,
+  });
+
+  /// Destination callback invoked with structured event names and context maps.
+  final LxStateAuditSink sink;
+
+  /// Whether individual signal changes should be forwarded alongside lifecycle
+  /// and error events.
+  final bool logChanges;
+
+  @override
+  void onCreate(LxDisposable store) {
+    sink(
+      'state.create',
+      <String, Object?>{'store': store.runtimeType.toString()},
+    );
+  }
+
+  @override
+  void onChange(LxStateChange<Object?> change) {
+    if (!logChanges) {
+      return;
+    }
+    sink('state.change', change.toStructuredMap());
+  }
+
+  @override
+  void onError(
+    LxDisposable? owner,
+    Object error,
+    StackTrace stackTrace, {
+    String? label,
+  }) {
+    sink(
+      'state.error',
+      <String, Object?>{
+        'owner': owner?.runtimeType.toString() ?? 'unscoped',
+        'label': ?label,
+      },
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
+  @override
+  void onDispose(LxDisposable store) {
+    sink(
+      'state.dispose',
+      <String, Object?>{'store': store.runtimeType.toString()},
+    );
+  }
+}
+
+/// Global configuration point for `logixa_state` observability.
+abstract final class LxStateEngine {
+  /// Optional active [LxStateObserver] receiving all state lifecycle events.
+  static LxStateObserver? observer;
+
+  /// Emits [LxStateObserver.onCreate] safely without letting observer bugs
+  /// break app flow.
+  static void notifyCreate(LxDisposable store) {
+    final current = observer;
+    if (current == null) {
+      return;
+    }
+    current.onCreate(store);
+  }
+
+  /// Emits [LxStateObserver.onChange] safely.
+  static void notifyChange(LxStateChange<Object?> change) {
+    observer?.onChange(change);
+  }
+
+  /// Emits [LxStateObserver.onError] safely.
+  static void notifyError(
+    LxDisposable? owner,
+    Object error,
+    StackTrace stackTrace, {
+    String? label,
+  }) {
+    observer?.onError(owner, error, stackTrace, label: label);
+  }
+
+  /// Emits [LxStateObserver.onDispose] safely.
+  static void notifyDispose(LxDisposable store) {
+    observer?.onDispose(store);
+  }
+}

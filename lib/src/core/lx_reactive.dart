@@ -1,0 +1,371 @@
+import 'package:logixa_state/src/core/lx_disposable.dart';
+import 'package:logixa_state/src/core/lx_observer.dart';
+
+part 'lx_reactive_batch.dart';
+
+/// Signature for listeners notified when an [LxListenable] changes.
+typedef LxVoidCallback = void Function();
+
+/// Signature for comparing two values of type [T] to avoid redundant updates.
+typedef LxEquality<T> = bool Function(T previous, T next);
+
+/// Base contract for reactive objects that notify registered listeners.
+abstract interface class LxListenable {
+  /// Registers [listener] to be invoked when this object changes.
+  void addListener(LxVoidCallback listener);
+
+  /// Removes a previously registered [listener].
+  void removeListener(LxVoidCallback listener);
+}
+
+/// Read-only view of a reactive value.
+abstract interface class LxReadable<T> implements LxListenable {
+  /// Returns the current value and subscribes any active [LxComputed] or
+  /// `LxWatch` observer in the current tracking scope.
+  T get value;
+
+  /// Returns the current value without registering a reactive dependency.
+  T peek();
+
+  /// Optional human-readable identifier used in [LxStateObserver] events.
+  String? get debugLabel;
+}
+
+/// Mutable view of a reactive value.
+abstract interface class LxWritable<T> implements LxReadable<T> {
+  /// Replaces the current value and notifies observers when changed.
+  // ignore: avoid_setters_without_getters
+  set value(T nextValue);
+
+  /// Transforms the current value atomically using [updater].
+  void update(T Function(T current) updater);
+}
+
+final List<Set<LxListenable>?> _trackingStack = <Set<LxListenable>?>[];
+
+/// Internal reactive dependency tracking helpers shared across core/Flutter.
+abstract final class LxDependencyTracker {
+  /// Runs [action] while collecting every [LxReadable] read via `.value` into
+  /// [dependencies].
+  static T track<T>(
+    Set<LxListenable> dependencies,
+    T Function() action,
+  ) {
+    _trackingStack.add(dependencies);
+    try {
+      return action();
+    } finally {
+      _trackingStack.removeLast();
+    }
+  }
+
+  /// Registers [source] into the active tracking collector, if one exists.
+  static void reportRead(LxListenable source) {
+    if (_trackingStack.isEmpty) {
+      return;
+    }
+    final active = _trackingStack.last;
+    active?.add(source);
+  }
+}
+
+/// Runs [action] without subscribing any surrounding [LxComputed] or `LxWatch`
+/// to `.value` reads executed inside [action].
+T lxUntracked<T>(T Function() action) {
+  _trackingStack.add(null);
+  try {
+    return action();
+  } finally {
+    _trackingStack.removeLast();
+  }
+}
+
+bool _defaultEquals<T>(T previous, T next) => previous == next;
+
+/// Atomic mutable reactive container with equality deduplication and batch
+/// coalescing.
+class LxSignal<T> implements LxWritable<T>, LxDisposable {
+  /// Creates a signal holding [initialValue].
+  LxSignal(
+    T initialValue, {
+    this.debugLabel,
+    LxEquality<T>? equals,
+    LxDisposable? owner,
+  }) : _value = initialValue,
+       _equals = equals ?? _defaultEquals<T>,
+       _owner = owner;
+
+  T _value;
+  final LxEquality<T> _equals;
+  final LxDisposable? _owner;
+  final Set<LxVoidCallback> _listeners = <LxVoidCallback>{};
+  bool _disposed = false;
+
+  @override
+  final String? debugLabel;
+
+  /// Whether [dispose] has been called on this signal.
+  @override
+  bool get isDisposed => _disposed;
+
+  @override
+  T get value {
+    LxDependencyTracker.reportRead(this);
+    return _value;
+  }
+
+  @override
+  T peek() => _value;
+
+  @override
+  set value(T nextValue) {
+    if (_disposed) {
+      assert(false, 'Cannot mutate a disposed LxSignal($debugLabel).');
+      return;
+    }
+    if (_equals(_value, nextValue)) {
+      return;
+    }
+    final previous = _value;
+    _value = nextValue;
+    LxStateEngine.notifyChange(
+      LxStateChange<T>(
+        label: debugLabel ?? 'LxSignal',
+        previousValue: previous,
+        nextValue: nextValue,
+        ownerType: _owner?.runtimeType ?? runtimeType,
+        timestamp: DateTime.now().toUtc(),
+      ),
+    );
+    _scheduleNotify();
+  }
+
+  @override
+  void update(T Function(T current) updater) {
+    value = updater(_value);
+  }
+
+  /// Mutates [_value] in place (useful for mutable collections) and forces
+  /// listener notification.
+  void notifyListeners() {
+    if (_disposed) {
+      return;
+    }
+    _scheduleNotify();
+  }
+
+  void _scheduleNotify() {
+    if (_listeners.isEmpty) {
+      return;
+    }
+    if (_BatchController.isBatching) {
+      _BatchController.enqueue(_emitNow);
+      return;
+    }
+    _emitNow();
+  }
+
+  void _emitNow() {
+    if (_disposed || _listeners.isEmpty) {
+      return;
+    }
+    final snapshot = List<LxVoidCallback>.of(_listeners);
+    for (final listener in snapshot) {
+      if (!_disposed && _listeners.contains(listener)) {
+        listener();
+      }
+    }
+  }
+
+  @override
+  void addListener(LxVoidCallback listener) {
+    if (_disposed) {
+      return;
+    }
+    _listeners.add(listener);
+  }
+
+  @override
+  void removeListener(LxVoidCallback listener) {
+    _listeners.remove(listener);
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _listeners.clear();
+  }
+}
+
+/// Lazy, memoized derived reactive value that automatically tracks any
+/// [LxReadable] accessed while evaluating its compute callback.
+class LxComputed<T> implements LxReadable<T>, LxDisposable {
+  /// Creates a derived reactive value backed by [compute].
+  LxComputed(
+    T Function() compute, {
+    this.debugLabel,
+    LxEquality<T>? equals,
+    LxDisposable? owner,
+  }) : _compute = compute,
+       _equals = equals ?? _defaultEquals<T>,
+       _owner = owner;
+
+  final T Function() _compute;
+  final LxEquality<T> _equals;
+  final LxDisposable? _owner;
+  final Set<LxVoidCallback> _listeners = <LxVoidCallback>{};
+  final Set<LxListenable> _dependencies = <LxListenable>{};
+
+  late T _cachedValue;
+  bool _hasValue = false;
+  bool _dirty = true;
+  bool _isComputing = false;
+  bool _disposed = false;
+
+  @override
+  final String? debugLabel;
+
+  /// Whether [dispose] has been called on this computed signal.
+  @override
+  bool get isDisposed => _disposed;
+
+  @override
+  T get value {
+    LxDependencyTracker.reportRead(this);
+    return peek();
+  }
+
+  @override
+  T peek() {
+    if (_dirty || !_hasValue) {
+      _recompute();
+    }
+    return _cachedValue;
+  }
+
+  T _recompute() {
+    if (_isComputing) {
+      final name = debugLabel ?? 'LxComputed';
+      throw StateError('Circular dependency detected in LxComputed($name).');
+    }
+    if (_disposed && _hasValue) {
+      return _cachedValue;
+    }
+    _isComputing = true;
+    final nextDependencies = <LxListenable>{};
+    try {
+      final nextValue = LxDependencyTracker.track(nextDependencies, _compute);
+      _syncDependencies(nextDependencies);
+      final changed = !_hasValue || !_equals(_cachedValue, nextValue);
+      if (changed && _hasValue) {
+        LxStateEngine.notifyChange(
+          LxStateChange<T>(
+            label: debugLabel ?? 'LxComputed',
+            previousValue: _cachedValue,
+            nextValue: nextValue,
+            ownerType: _owner?.runtimeType ?? runtimeType,
+            timestamp: DateTime.now().toUtc(),
+          ),
+        );
+      }
+      _cachedValue = nextValue;
+      _hasValue = true;
+      _dirty = false;
+      return _cachedValue;
+    } catch (error, stackTrace) {
+      LxStateEngine.notifyError(
+        _owner,
+        error,
+        stackTrace,
+        label: debugLabel ?? 'LxComputed',
+      );
+      rethrow;
+    } finally {
+      _isComputing = false;
+    }
+  }
+
+  void _syncDependencies(Set<LxListenable> nextDependencies) {
+    for (final dep in _dependencies) {
+      if (!nextDependencies.contains(dep)) {
+        dep.removeListener(_onDependencyChanged);
+      }
+    }
+    for (final dep in nextDependencies) {
+      if (!_dependencies.contains(dep)) {
+        dep.addListener(_onDependencyChanged);
+      }
+    }
+    _dependencies
+      ..clear()
+      ..addAll(nextDependencies);
+  }
+
+  void _onDependencyChanged() {
+    if (_disposed) {
+      return;
+    }
+    if (_listeners.isEmpty) {
+      _dirty = true;
+      return;
+    }
+
+    // Eagerly re-evaluate when observed so downstream listeners do not
+    // rebuild when the derived result stays equal.
+    final previous = _hasValue ? _cachedValue : null;
+    final hadValue = _hasValue;
+    _dirty = true;
+    final next = _recompute();
+    if (!hadValue || !_equals(previous as T, next)) {
+      if (_BatchController.isBatching) {
+        _BatchController.enqueue(_emitNow);
+      } else {
+        _emitNow();
+      }
+    }
+  }
+
+  void _emitNow() {
+    if (_disposed || _listeners.isEmpty) {
+      return;
+    }
+    final snapshot = List<LxVoidCallback>.of(_listeners);
+    for (final listener in snapshot) {
+      if (!_disposed && _listeners.contains(listener)) {
+        listener();
+      }
+    }
+  }
+
+  @override
+  void addListener(LxVoidCallback listener) {
+    if (_disposed) {
+      return;
+    }
+    if (_dirty || !_hasValue) {
+      _recompute();
+    }
+    _listeners.add(listener);
+  }
+
+  @override
+  void removeListener(LxVoidCallback listener) {
+    _listeners.remove(listener);
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    for (final dep in _dependencies) {
+      dep.removeListener(_onDependencyChanged);
+    }
+    _dependencies.clear();
+    _listeners.clear();
+  }
+}
