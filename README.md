@@ -15,6 +15,8 @@ Predictable, scoped reactive state management for Dart & Flutter from **Logixa D
 | Reducer pipeline | Not available | `on<Event>` handlers | **`LxBloc` reducer + middleware chain** |
 | Global audit trail | Minimal | `BlocObserver` | **`LxStateObserver` + logger hook** |
 | Undo / redo | Manual | Manual | **`LxHistory` built-in** |
+| Localization / i18n | Third-party (`.tr`) | Third-party | **`LxI18n` + `LxTranslations` built-in** |
+| Command lifecycle | Manual flags | Manual flags | **`LxCommand` / `LxCommandVoid` built-in** |
 | Pure Dart testability | Partial | Full | **Full (`package:logixa_state/core.dart`)** |
 
 ## Quick Start
@@ -181,7 +183,105 @@ await usersQuery.refresh();
 automatically and `usersQuery.stateReadable` can be rendered with
 `LxAsyncBuilder` or `LxWatch`.
 
-### 7. Flutter helpers
+### 7. Localization (`LxI18n` + `LxTranslations` + `LxI18nScope`)
+
+`logixa_state` ships a complete, dependency-free i18n layer. Translations are
+immutable data, the active locale is an `LxSignal`, so anything that reads a
+translation inside `LxWatch` / `LxComputed` rebuilds automatically when the
+locale changes.
+
+```dart
+final translations = LxTranslations({
+  'en': {
+    'greet': 'Hello, {name}!',
+    'cart': '{count, plural, =0{Your cart is empty} '
+        'one{1 item} other{# items}}',
+    'status': '{kind, select, ok{All good} other{Unknown}}',
+  },
+  'ar': {
+    'greet': 'مرحباً {name}!',
+    'cart': '{count, plural, zero{السلة فارغة} one{عنصر واحد} '
+        'two{عنصران} few{# عناصر} many{# عنصراً} other{# عنصر}}',
+  },
+});
+
+final i18n = LxI18n(
+  translations: translations,
+  supportedLocales: const [LxLocale.en, LxLocale.ar],
+  defaultLocale: LxLocale.en,
+  fallbackLocale: LxLocale.en,
+  onMissingKey: (locale, key) => logger.warn('missing translation $key'),
+);
+
+i18n.setLocale(const LxLocale('ar'));
+i18n.t('greet', {'name': 'Mostafa'}); // مرحباً Mostafa!
+```
+
+- `LxTranslations.format` resolves `{name}` placeholders, nested ICU-style
+  `plural` (with CLDR categories including Arabic `zero`/`one`/`two`/`few`/
+  `many`/`other`) and `select` blocks; unbalanced braces never throw.
+- A translation can also be a `String Function(Map<String, Object?>)` for
+  logic-heavy messages.
+- Missing keys fall back to `fallbackLocale`, then to the key itself, and are
+  reported through `onMissingKey` (chain it to `logixa_logger` in production).
+
+Flutter wiring — one `LxI18nScope` above your app and every descendant can
+translate reactively:
+
+```dart
+LxI18nScope(
+  i18n: i18n,
+  child: const Directionality(
+    textDirection: TextDirection.rtl,
+    child: Column(
+      children: [
+        LxText('greet', args: {'name': 'Mostafa'}),   // reactive Text
+        LxTranslate((context, t) => Text(t('cart', {'count': 3}))),
+      ],
+    ),
+  ),
+);
+
+// anywhere below the scope:
+Text(context.tr('greet', {'name': 'Mostafa'}));
+```
+
+### 8. Commands (`LxCommand` / `LxCommandVoid`)
+
+A command is a task with an observable lifecycle — ideal for buttons, form
+submits and refresh actions where you need loading/error state and no race
+conditions.
+
+```dart
+final save = LxCommandVoid<void>(() => api.save(form), debugLabel: 'profile.save');
+final search = LxCommand<List<User>, String>(
+  (query) => api.search(query),
+  restrict: true, // block concurrent runs (default)
+);
+
+await save.run();
+save.isRunning;                       // false
+save.result;                          // last successful value
+save.error;                           // last error, if any
+save.value;                           // LxCommandIdle | Running | Success | Failure
+
+// In UI:
+LxWatch.builder((context) => switch (store.search.value) {
+  LxCommandRunning() => const CircularProgressIndicator(),
+  LxCommandFailure(:final error) => Text('\$error'),
+  LxCommandSuccess(:final result) => UserList(result),
+  LxCommandIdle() => const SizedBox.shrink(),
+});
+```
+
+- `run` never throws: failures are captured into `LxCommandFailure` and
+  reported through `LxStateEngine` observers (with `debugLabel`).
+- `cancel()` / `dispose()` supersede an in-flight run; its late result is
+  discarded instead of overwriting newer state.
+- `restrict: false` allows overlapping runs where only the newest wins.
+- `LxCommand<T, A>` takes typed arguments, `LxCommandVoid<T>` takes none.
+
+### 9. Flutter helpers
 
 - `LxAsyncBuilder<T>` — renders `LxAsyncState<T>` loading/data/error without
   manual flags.
@@ -191,7 +291,7 @@ automatically and `usersQuery.stateReadable` can be rendered with
 - `LxScope(lazy: true)` / `LxProvider` — defer store creation until first lookup.
 - `LxSelector<T, R>` — rebuilds only when the selected slice changes.
 
-### 8. Wire Global Audit Logging (Optional `logixa_logger` bridge)
+### 10. Wire Global Audit Logging (Optional `logixa_logger` bridge)
 
 ```dart
 LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrace}) {
@@ -213,6 +313,9 @@ LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrac
 | Collections & history | `LxItems`, `LxHistory`, `LxSignalFamily` | `core.dart` |
 | Store lifecycle | `LxStore`, `LxDisposable`, `autoDispose` | `core.dart` |
 | Observability | `LxStateEngine`, `LxStateObserver`, `LxStateChange` | `core.dart` |
+| Commands | `LxCommand`, `LxCommandVoid`, `LxCommandState` (Idle/Running/Success/Failure) | `core.dart` |
+| Localization | `LxI18n`, `LxTranslations`, `LxLocale` | `core.dart` |
+| Localization (Flutter) | `LxI18nScope`, `LxTranslate`, `LxText`, `context.tr` | `package:logixa_state/logixa_state.dart` |
 | Flutter bindings | `LxScope`, `LxProvider`, `LxMultiScope`, `LxWatch`, `LxSelector`, `LxAsyncBuilder`, `LxConsumer`, `LxListener` | `package:logixa_state/logixa_state.dart` |
 
 ## Like it? Get in touch

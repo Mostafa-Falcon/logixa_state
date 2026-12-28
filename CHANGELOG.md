@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0
+
+- **Built-in localization (`i18n`)**: `LxLocale` (BCP-47 parsing/normalisation),
+  `LxTranslations` (immutable catalogue with `merge`, ICUp-style `{name}`
+  placeholders, `plural` and `select` blocks, CLDR plural categories including
+  full Arabic `zero`/`one`/`two`/`few`/`many`/`other`, function translations)
+  and `LxI18n` (reactive locale signal, `setLocale`, `setTranslations`,
+  fallback locale, `onMissingKey` hook).
+- **Flutter i18n widgets**: `LxI18nScope` (InheritedWidget + `maybeOf`),
+  `LxTranslate` builder, `LxText`, and `context.tr(...)`. All rebuild
+  automatically when the locale or the catalogue changes.
+- **Reactive commands**: `LxCommand<T, A>` (typed args) and `LxCommandVoid<T>`
+  with sealed `LxCommandState` (`Idle`/`Running`/`Success`/`Failure`),
+  generation-based stale-result cancellation, concurrent-run restriction,
+  `cancel()` / `reset()` / `dispose()`, and observer reporting of failures.
+- 21 new tests covering locale parsing, plural/select formatting, fallback and
+  missing keys, command lifecycle, cancellation, disposal and locale-driven
+  widget rebuilds. Total suite: 54/54 passing, `dart analyze` clean.
+
 ## 1.1.0
 
 - **Reducer-driven state (`LxBloc`)**: `LxBloc<State, Action>` with pure reducers, composable `LxMiddleware` chain, transition stream, `LxDispatchMode` (`sync`/`microtask`/`eventLoop`), `tryDispatch`, and `addMiddleware` at runtime.

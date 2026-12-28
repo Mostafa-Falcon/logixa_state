@@ -5,6 +5,7 @@ library;
 export 'src/core/lx_async.dart';
 export 'src/core/lx_bloc.dart';
 export 'src/core/lx_collections.dart';
+export 'src/core/lx_command.dart';
 export 'src/core/lx_disposable.dart';
 export 'src/core/lx_observer.dart';
 export 'src/core/lx_query.dart';
