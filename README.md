@@ -76,3 +76,14 @@ LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrac
   }
 });
 ```
+
+## Like it? Get in touch
+
+If `logixa_state` helps your project, please give the package a **like on pub.dev** — it supports the team and helps other developers find it.
+
+- **Like on pub.dev**: [pub.dev/packages/logixa_state](https://pub.dev/packages/logixa_state)
+- **Comments, issues or ideas**: [github.com/Mostafa-Falcon/logixa_state/issues](https://github.com/Mostafa-Falcon/logixa_state/issues)
+- **Contact the team**: [logixa-lx.vercel.app](https://logixa-lx.vercel.app/)
+
+Feedback is always welcome — report a bug, request a feature, or tell us how you use the package.
+
