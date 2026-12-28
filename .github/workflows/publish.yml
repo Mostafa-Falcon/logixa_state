@@ -11,7 +11,15 @@ name: Publish to pub.dev
 # The `flutter-release` environment must exist in GitHub with required
 # reviewers, so a publish never starts without a human approval click.
 
+# pub.dev automated publishing only accepts uploads that originate from a tag
+# push matching the tag pattern configured in the package's pub.dev admin
+# (https://pub.dev/packages/logixa_state/admin/publisher). Pushing `v1.2.3` therefore
+# validates the archive and publishes it; the manual trigger stays available
+# for re-running a failed release from an existing ref.
 on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
       ref:
@@ -39,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.0'
