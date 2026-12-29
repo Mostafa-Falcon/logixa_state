@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+- **Fixed the `pubspec.yaml` description length.** The 1.2.1 description was
+  202 characters, which failed pub.dev's "Provide a valid pubspec.yaml" check
+  and cost 10 pub points (150/160 instead of 160/160). It is now 171
+  characters, inside the 60–180 range search engines display. No code changes.
+
 ## 1.2.1
 
 - **Fixed `LxQuery.ensureLoaded()` never fetching.** `LxAsyncSignal` starts in

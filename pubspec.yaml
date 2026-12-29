@@ -1,9 +1,9 @@
 name: logixa_state
 description: >-
-  Predictable, scoped reactive state management for Dart and Flutter combining
-  fine-grained signals, widget-tree dependency scoping, and structured logging
-  observability without global mutable singletons.
-version: 1.2.1
+  Predictable, scoped reactive state for Dart and Flutter: fine-grained
+  signals, widget-tree dependency scoping and structured logging, with no
+  global mutable singletons.
+version: 1.2.2
 license: MIT
 homepage: https://logixa-ds.vercel.app/
 documentation: https://logixa-ds.vercel.app/
