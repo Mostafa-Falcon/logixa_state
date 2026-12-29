@@ -1,6 +1,10 @@
 analyzer:
   exclude:
     - build/**
+    # `example/` is a standalone runnable script, not part of the library's
+    # public surface. CI exercises it with `dart run example/main.dart`, so the
+    # package analyzer stays scoped to `lib/` and `test/`.
+    - example/**
 include: package:very_good_analysis/analysis_options.yaml
 
 linter:
