@@ -16,11 +16,13 @@ Predictable, scoped reactive state management for Dart & Flutter from **Logixa D
 
 ```yaml
 dependencies:
-  logixa_state: ^1.2.1
+  logixa_state: ^1.3.0
 ```
 
 ```dart
-// Pure Dart core — usable in tests, CLIs and server-side code.
+// Flutter-free core — no package:flutter imports anywhere below it. Use it
+// from tests, isolates, CLIs or server-side code, and from Flutter apps that
+// want state without widgets.
 import 'package:logixa_state/core.dart';
 
 // Flutter bindings — widgets, scopes and the i18n scope.
@@ -40,7 +42,7 @@ import 'package:logixa_state/logixa_state.dart';
 | Undo / redo | Manual | Manual | **`LxHistory` built-in** |
 | Localization / i18n | Third-party (`.tr`) | Third-party | **`LxI18n` + `LxTranslations` built-in** |
 | Command lifecycle | Manual flags | Manual flags | **`LxCommand` / `LxCommandVoid` built-in** |
-| Pure Dart testability | Partial | Full | **Full (`package:logixa_state/core.dart`)** |
+| Flutter-free core | Partial | Full | **Full (`package:logixa_state/core.dart`, enforced by a test)** |
 
 ## Quick Start
 
@@ -297,12 +299,26 @@ LxWatch((context) => switch (store.search.value) {
 });
 ```
 
-- `run` never throws: failures are captured into `LxCommandFailure` and
-  reported through `LxStateEngine` observers (with `debugLabel`).
+- `run` never throws and returns a typed `CommandResult<T>`:
+  `LxCommandResultSuccess(value)` | `LxCommandResultFailure(error, stackTrace)`
+  | `LxCommandResultCancelled(reason)`. `reason` is `disposed`,
+  `alreadyRunning` (when `restrict` blocks a concurrent call) or `superseded`
+  (a newer run, `cancel()` or `reset()` won).
+- Failures are also captured into `LxCommandFailure` and reported through
+  `LxStateEngine` observers (with `debugLabel`).
 - `cancel()` / `dispose()` supersede an in-flight run; its late result is
   discarded instead of overwriting newer state.
 - `restrict: false` allows overlapping runs where only the newest wins.
 - `LxCommand<T, A>` takes typed arguments, `LxCommandVoid<T>` takes none.
+
+```dart
+final result = await search.run(args: 'mostafa');
+switch (result) {
+  case LxCommandResultSuccess(:final value): show(value);
+  case LxCommandResultFailure(:final error): showError(error);
+  case LxCommandResultCancelled(:final reason): log('cancelled: ${reason.name}');
+}
+```
 
 ### 9. Flutter helpers
 

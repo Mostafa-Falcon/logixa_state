@@ -200,21 +200,140 @@ abstract class LxCommandBase<T> implements LxDisposable {
   }
 }
 
+/// Outcome of a single [LxCommand.run] call.
+///
+/// Replaces the old `null`-on-anything return value: a caller can now tell a
+/// real success apart from a failure, a rejected concurrent run, a run that
+/// was superseded by a newer one, or a command that had already been disposed.
+///
+/// ```dart
+/// final result = await command.run(args: 'mostafa');
+/// switch (result) {
+///   case LxCommandResultSuccess(:final value): show(value);
+///   case LxCommandResultFailure(:final error): showError(error);
+///   case LxCommandResultCancelled(:final reason): log(reason);
+/// }
+/// ```
+@immutable
+sealed class CommandResult<T> {
+  const CommandResult();
+
+  /// Whether the task completed successfully.
+  bool get isSuccess => this is LxCommandResultSuccess<T>;
+
+  /// Whether the task threw.
+  bool get isFailure => this is LxCommandResultFailure<T>;
+
+  /// Whether the run did not complete because it was rejected, superseded or
+  /// the command was already disposed.
+  bool get isCancelled => this is LxCommandResultCancelled<T>;
+
+  /// The produced value when [isSuccess], otherwise `null`.
+  T? get valueOrNull => switch (this) {
+    LxCommandResultSuccess<T>(:final value) => value,
+    _ => null,
+  };
+
+  /// The thrown error when [isFailure], otherwise `null`.
+  Object? get errorOrNull => switch (this) {
+    LxCommandResultFailure<T>(:final error) => error,
+    _ => null,
+  };
+}
+
+/// The task completed and produced [value].
+final class LxCommandResultSuccess<T> extends CommandResult<T> {
+  /// Creates a success result.
+  const LxCommandResultSuccess(this.value);
+
+  /// Value returned by the task.
+  final T value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LxCommandResultSuccess<T> && other.value == value;
+
+  @override
+  int get hashCode => Object.hash(LxCommandResultSuccess, value);
+
+  @override
+  String toString() => 'LxCommandResultSuccess($value)';
+}
+
+/// The task threw [error] with [stackTrace].
+final class LxCommandResultFailure<T> extends CommandResult<T> {
+  /// Creates a failure result.
+  const LxCommandResultFailure(this.error, this.stackTrace);
+
+  /// Error thrown by the task.
+  final Object error;
+
+  /// Stack trace of [error].
+  final StackTrace stackTrace;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LxCommandResultFailure<T> &&
+      other.error == error &&
+      other.stackTrace == stackTrace;
+
+  @override
+  int get hashCode => Object.hash(LxCommandResultFailure, error, stackTrace);
+
+  @override
+  String toString() => 'LxCommandResultFailure($error)';
+}
+
+/// Why a run did not produce a value.
+enum LxCommandCancellationReason {
+  /// The command had already been disposed.
+  disposed,
+
+  /// Another run was in flight and `restrict` is `true`.
+  alreadyRunning,
+
+  /// A newer run (or [LxCommand.cancel] / [LxCommand.reset]) superseded it.
+  superseded,
+}
+
+/// The run did not complete: rejected, superseded or disposed.
+final class LxCommandResultCancelled<T> extends CommandResult<T> {
+  /// Creates a cancelled result with [reason].
+  const LxCommandResultCancelled(this.reason);
+
+  /// Why the run was cancelled.
+  final LxCommandCancellationReason reason;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LxCommandResultCancelled<T> && other.reason == reason;
+
+  @override
+  int get hashCode => Object.hash(LxCommandResultCancelled, reason);
+
+  @override
+  String toString() => 'LxCommandResultCancelled(${reason.name})';
+}
+
 /// Reactive command: a task whose execution lifecycle (idle -> running ->
 /// success/failure) is observable and safe to call from UI buttons.
 ///
 /// Guarantees:
-/// * Concurrent calls are rejected while a run is in flight (returns `null`).
+/// * Concurrent calls are rejected while a run is in flight and return
+///   [LxCommandResultCancelled] with
+///   [LxCommandCancellationReason.alreadyRunning].
 /// * [cancel] and [dispose] supersede an in-flight run; stale results are
-///   discarded instead of overwriting newer state.
+///   discarded instead of overwriting newer state and resolve to
+///   [LxCommandResultCancelled].
 /// * Errors are stored in [value] and reported to the observer, never thrown
-///   from [run].
+///   from [run]; they resolve to [LxCommandResultFailure].
 ///
 /// ```dart
-/// final save = LxCommand<void>(() async => api.save(form));
-/// await save.run();
+/// final save = LxCommandVoid<void>(() => api.save(form));
+/// final result = await save.run();
 /// save.value.isRunning; // false
 /// save.value.isSuccess; // true
+/// result.isSuccess;     // true
 ///
 /// final find = LxCommand<int, String>((query) => api.search(query));
 /// await find.run(args: 'mostafa');
@@ -223,7 +342,8 @@ class LxCommand<T, A> extends LxCommandBase<T> {
   /// Creates a command executing [task] on every [run] call.
   ///
   /// When [restrict] is true (the default) a second [run] call while one is
-  /// still executing returns `null` immediately instead of starting a race.
+  /// still executing returns [LxCommandResultCancelled] immediately instead of
+  /// starting a race.
   LxCommand(
     this.task, {
     this.debugLabel,
@@ -247,18 +367,38 @@ class LxCommand<T, A> extends LxCommandBase<T> {
 
   /// Executes the task with [args].
   ///
-  /// Returns the produced value, or `null` when the run was superseded,
-  /// rejected because another run is active, or failed.
-  Future<T?> run({required A args}) async {
-    if (isDisposed) return null;
-    if (restrict && _state.peek().isRunning) return null;
+  /// Returns [LxCommandResultSuccess] with the produced value, or
+  /// [LxCommandResultFailure] when the task throws, or
+  /// [LxCommandResultCancelled] when the command is disposed, another run is
+  /// active, or a newer run/cancel superseded this one. [run] itself never
+  /// throws.
+  Future<CommandResult<T>> run({required A args}) async {
+    if (isDisposed) {
+      return LxCommandResultCancelled<T>(LxCommandCancellationReason.disposed);
+    }
+    if (restrict && _state.peek().isRunning) {
+      return LxCommandResultCancelled<T>(
+        LxCommandCancellationReason.alreadyRunning,
+      );
+    }
     final requestId = beginRun();
     try {
       final result = await task(args);
-      return completeRun(requestId, result);
+      final published = completeRun(requestId, result);
+      if (published == null) {
+        return LxCommandResultCancelled<T>(
+          LxCommandCancellationReason.superseded,
+        );
+      }
+      return LxCommandResultSuccess<T>(published);
     } on Object catch (error, stackTrace) {
+      if (!isCurrent(requestId)) {
+        return LxCommandResultCancelled<T>(
+          LxCommandCancellationReason.superseded,
+        );
+      }
       failRun(requestId, error, stackTrace);
-      return null;
+      return LxCommandResultFailure<T>(error, stackTrace);
     }
   }
 }
@@ -293,17 +433,34 @@ class LxCommandVoid<T> extends LxCommandBase<T> {
   @override
   final LxDisposable? owner;
 
-  /// Executes [task]; returns `null` when rejected, superseded or failed.
-  Future<T?> run() async {
-    if (isDisposed) return null;
-    if (restrict && _state.peek().isRunning) return null;
+  /// Executes [task]; see [LxCommand.run] for the result semantics.
+  Future<CommandResult<T>> run() async {
+    if (isDisposed) {
+      return LxCommandResultCancelled<T>(LxCommandCancellationReason.disposed);
+    }
+    if (restrict && _state.peek().isRunning) {
+      return LxCommandResultCancelled<T>(
+        LxCommandCancellationReason.alreadyRunning,
+      );
+    }
     final requestId = beginRun();
     try {
       final result = await task();
-      return completeRun(requestId, result);
+      final published = completeRun(requestId, result);
+      if (published == null) {
+        return LxCommandResultCancelled<T>(
+          LxCommandCancellationReason.superseded,
+        );
+      }
+      return LxCommandResultSuccess<T>(published);
     } on Object catch (error, stackTrace) {
+      if (!isCurrent(requestId)) {
+        return LxCommandResultCancelled<T>(
+          LxCommandCancellationReason.superseded,
+        );
+      }
       failRun(requestId, error, stackTrace);
-      return null;
+      return LxCommandResultFailure<T>(error, stackTrace);
     }
   }
 }

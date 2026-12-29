@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0
+
+- **Typed command results (`CommandResult<T>`, P2-7).** `LxCommand.run()` and
+  `LxCommandVoid.run()` now return `Future<CommandResult<T>>` instead of
+  `Future<T?>`, so a caller can tell a real success apart from a failure, a
+  rejected concurrent run, a superseded run, or a disposed command:
+  - `LxCommandResultSuccess<T>(value)`
+  - `LxCommandResultFailure<T>(error, stackTrace)`
+  - `LxCommandResultCancelled<T>(reason)` where `reason` is
+    `LxCommandCancellationReason.disposed | alreadyRunning | superseded`.
+  `run()` still never throws; `result.isSuccess`, `valueOrNull`,
+  `errorOrNull` and exhaustive `switch` over the sealed type are available.
+- **Flutter-free core enforced (P2-6).** `core.dart` no longer over-claims:
+  its docs state precisely that the `src/core` and `src/i18n` trees import
+  only `dart:*` and `package:meta`, and a new `test/core_purity_test.dart`
+  walks the source tree and fails if any `package:flutter` import appears
+  there or if `core.dart` reaches into `src/flutter`. README wording updated
+  to match (`Flutter-free core` instead of an unqualified "Pure Dart" claim).
+- **README version and command docs updated** (`^1.3.0`, `CommandResult`
+  example).
+- Total suite: 92/92 passing, `flutter analyze --fatal-infos` clean.
+
 ## 1.2.2
 
 - **Fixed the `pubspec.yaml` description length.** The 1.2.1 description was

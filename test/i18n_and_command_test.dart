@@ -368,7 +368,10 @@ void main() {
       expect(command.value, isA<LxCommandRunning<int>>());
 
       completer.complete(42);
-      expect(await pending, 42);
+      final result = await pending;
+      expect(result, const LxCommandResultSuccess<int>(42));
+      expect(result.valueOrNull, 42);
+      expect(result.isSuccess, isTrue);
       expect(command.value, const LxCommandSuccess<int>(42));
       expect(command.result, 42);
       expect(command.isRunning, isFalse);
@@ -384,7 +387,10 @@ void main() {
         () async => throw StateError('boom'),
         debugLabel: 'loadProfile',
       );
-      expect(await command.run(), isNull);
+      final result = await command.run();
+      expect(result, isA<LxCommandResultFailure<int>>());
+      expect(result.isFailure, isTrue);
+      expect(result.errorOrNull, isA<StateError>());
       expect(command.value, isA<LxCommandFailure<int>>());
       expect(command.error, isA<StateError>());
       expect(command.value.errorOrNull, isA<StateError>());
@@ -397,11 +403,16 @@ void main() {
 
       final first = command.run(args: 'a');
       final second = await command.run(args: 'b');
-      expect(second, isNull);
+      expect(
+        second,
+        const LxCommandResultCancelled<int>(
+          LxCommandCancellationReason.alreadyRunning,
+        ),
+      );
       expect(command.isRunning, isTrue);
 
       completer.complete(7);
-      expect(await first, 7);
+      expect(await first, const LxCommandResultSuccess<int>(7));
     });
 
     test('non-restricted command discards stale results', () async {
@@ -418,9 +429,15 @@ void main() {
 
       completerB.complete('B');
       completerA.complete('A');
-      expect(await runB, 'B');
-      // The stale first run resolves to null and must not overwrite state.
-      expect(await runA, isNull);
+      expect(await runB, const LxCommandResultSuccess<String>('B'));
+      // The stale first run is reported as superseded and must not overwrite
+      // state.
+      expect(
+        await runA,
+        const LxCommandResultCancelled<String>(
+          LxCommandCancellationReason.superseded,
+        ),
+      );
       expect(command.value, const LxCommandSuccess<String>('B'));
     });
 
@@ -434,16 +451,26 @@ void main() {
       expect(command.isRunning, isFalse);
 
       completer.complete(9);
-      expect(await pending, isNull);
+      expect(
+        await pending,
+        const LxCommandResultCancelled<int>(
+          LxCommandCancellationReason.superseded,
+        ),
+      );
       expect(command.value, isA<LxCommandIdle<int>>());
     });
 
     test('dispose prevents further runs', () async {
       final command = LxCommandVoid<int>(() async => 1);
-      expect(await command.run(), 1);
+      expect(await command.run(), const LxCommandResultSuccess<int>(1));
       command.dispose();
       expect(command.isDisposed, isTrue);
-      expect(await command.run(), isNull);
+      expect(
+        await command.run(),
+        const LxCommandResultCancelled<int>(
+          LxCommandCancellationReason.disposed,
+        ),
+      );
       expect(command.result, isNull);
     });
 
