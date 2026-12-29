@@ -1,11 +1,30 @@
+include: package:very_good_analysis/analysis_options.yaml
+
 analyzer:
   exclude:
     - build/**
+    # Flutter 3.47's AnalysisOptionsMigration (run by `flutter pub get`)
+    # unconditionally requires every platform exclude, whether or not the
+    # directory exists, and appends the missing ones to this file. That rewrite
+    # dirties the tree and makes `dart pub publish --dry-run` fail in CI, so the
+    # full list is declared up front.
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**
     # `example/` is a standalone runnable script, not part of the library's
     # public surface. CI exercises it with `dart run example/main.dart`, so the
     # package analyzer stays scoped to `lib/` and `test/`.
     - example/**
-include: package:very_good_analysis/analysis_options.yaml
+  errors:
+    # Flutter 3.50.3 marks `package:flutter/material.dart` as deprecated in
+    # favour of `package:material_ui/material_ui.dart`. The Flutter test files
+    # keep the classic import so they still compile against the minimum
+    # supported SDK (3.47.0), where `material_ui` is not available.
+    deprecated_member_use: ignore
+    deprecated_member_use_from_same_package: ignore
 
 linter:
   rules:
