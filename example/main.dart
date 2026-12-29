@@ -52,7 +52,8 @@ class CounterBloc extends LxBloc<int, CounterAction> {
           (state, action, next) {
             // Middleware runs around every transition; `next` is the reducer.
             final result = next(state, action);
-            // ignore: avoid_print — this is a CLI example.
+            // Prints are the point of this CLI example.
+            // ignore: avoid_print
             print('  [middleware] ${action.runtimeType}: $state -> $result');
             return result;
           },
@@ -65,17 +66,20 @@ Future<void> main() async {
   final store = CounterStore();
 
   // Increment twice, then read the derived value.
-  // ignore: cascade_invocations — the print between calls is intentional.
+  // The print between the calls is intentional.
+  // ignore: cascade_invocations
   store.add(2);
 
   // `doubled` is recomputed lazily when read and caches its result.
-  // ignore: avoid_print — this is a CLI example.
+  // Prints are the point of this CLI example.
+  // ignore: avoid_print
   print('count=${store.count.value} doubled=${store.doubled.value}');
 
   // Reset returns the counter to zero so the next read starts clean.
   store.reset();
 
-  // ignore: avoid_print — this is a CLI example.
+  // Prints are the point of this CLI example.
+  // ignore: avoid_print
   print('after reset: count=${store.count.value}');
 
   // --- 2. Tracked dependency read -----------------------------------------
@@ -88,15 +92,18 @@ Future<void> main() async {
     store.count.value;
     store.doubled.value;
   });
-  // ignore: avoid_print — this is a CLI example.
+  // Prints are the point of this CLI example.
+  // ignore: avoid_print
   print('tracked dependencies: ${dependencies.length}');
 
   // --- 3. Reducer + middleware --------------------------------------------
   final bloc = CounterBloc();
   // `dispatch` returns the new state after the reducer chain runs.
-  // ignore: avoid_print — this is a CLI example.
+  // Prints are the point of this CLI example.
+  // ignore: avoid_print
   print('bloc: ${bloc.dispatch(Increment())}');
-  // ignore: avoid_print — this is a CLI example.
+  // Prints are the point of this CLI example.
+  // ignore: avoid_print
   print('bloc: ${bloc.dispatch(Decrement())}');
 
   // Always release listeners owned by stores/blocs when you are done.
