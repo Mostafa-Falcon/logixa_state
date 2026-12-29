@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.1
+
+- **`LxQuery` shares one request between concurrent `ensureLoaded` callers.**
+  `refresh()` now registers the shared future before it returns, so a second
+  caller that arrives while the first request is still pending joins the same
+  future instead of starting a second fetch. The loader is called once per
+  in-flight request; a successful query stays cached, and a failed query
+  (no data yet) is retried by the next `ensureLoaded`.
+- Added 2 tests in `test/bloc_and_collections_test.dart` for the shared
+  concurrent request and the retry-after-failure path.
+- Total suite: 94/94 passing, `dart analyze --fatal-infos` clean.
+
 ## 1.3.0
 
 - **Typed command results (`CommandResult<T>`, P2-7).** `LxCommand.run()` and

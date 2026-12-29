@@ -439,6 +439,53 @@ void main() {
       expect(query.isDisposed, isTrue);
     });
 
+    test('concurrent ensureLoaded calls share one request', () async {
+      var calls = 0;
+      final gate = Completer<int>();
+      final query = LxQuery<int>(
+        queryFn: () {
+          calls++;
+          return gate.future;
+        },
+      );
+
+      // Two callers before the first request resolves: one loader invocation.
+      final first = query.ensureLoaded();
+      final second = query.ensureLoaded();
+      gate.complete(42);
+      expect(await first, 42);
+      expect(await second, 42);
+      expect(calls, 1);
+      expect(query.hasData, isTrue);
+
+      // Once data exists, ensureLoaded is a no-op.
+      expect(await query.ensureLoaded(), 42);
+      expect(calls, 1);
+      query.dispose();
+    });
+
+    test(
+      'ensureLoaded retries after a failure because no data exists',
+      () async {
+        var calls = 0;
+        final query = LxQuery<int>(
+          queryFn: () async {
+            calls++;
+            if (calls == 1) throw StateError('offline');
+            return 7;
+          },
+        );
+
+        expect(await query.ensureLoaded(), isNull);
+        expect(query.hasError, isTrue);
+        // A failed query still has no data, so ensureLoaded tries again.
+        expect(await query.ensureLoaded(), 7);
+        expect(calls, 2);
+        expect(query.hasData, isTrue);
+        query.dispose();
+      },
+    );
+
     test('captures errors without losing cancellation semantics', () async {
       final completer = Completer<int>();
       final query = LxQuery<int>(queryFn: () => completer.future);

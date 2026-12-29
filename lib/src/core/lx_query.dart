@@ -107,21 +107,27 @@ class LxQuery<T> implements LxDisposable {
 
   /// Executes the query and returns the result (stale requests are ignored).
   Future<T?> refresh() {
-    final future = _runner.run(_queryFn);
-    _inFlight = true;
-    _pending = future;
-    return future.whenComplete(() {
+    // `LxAsyncSignal.run` is `async`: it flips the state to loading and calls
+    // the loader only when the returned future is driven. Register the shared
+    // future before returning so a second caller (concurrent `ensureLoaded`)
+    // can never observe a window where `_inFlight` is false.
+    late final Future<T?> future;
+    future = _runner.run(_queryFn).whenComplete(() {
       if (identical(_pending, future)) {
         _inFlight = false;
         _pending = null;
       }
     });
+    _inFlight = true;
+    _pending = future;
+    return future;
   }
 
   /// Executes the query only when no data nor active request exists.
   ///
   /// Safe to call from `initState` or `build`: concurrent calls share a single
   /// request, and repeated calls after a successful load do not re-fetch.
+  /// A previous error is retried because the query has no data yet.
   Future<T?> ensureLoaded() {
     if (hasData) {
       return Future<T?>.value(data);
