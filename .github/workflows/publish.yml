@@ -61,6 +61,8 @@ jobs:
         run: flutter analyze --fatal-infos
       - name: Run package tests
         run: flutter test
+      - name: Check public API snapshot
+        run: python3 scripts/check_api_snapshot.py
       - name: Verify the archive before publishing
         run: dart pub publish --dry-run
       - name: Publish

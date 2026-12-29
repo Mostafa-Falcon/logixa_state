@@ -1,14 +1,37 @@
 # logixa_state
 
+<!-- LOGIXA:BADGES -->
+[![pub.dev](https://img.shields.io/pub/v/logixa_state.svg)](https://pub.dev/packages/logixa_state)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.8.0-0175C2?logo=dart)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.24.0-02569B?logo=flutter)](https://flutter.dev)
+[![Logixa Digital Systems](https://img.shields.io/badge/Logixa-Digital%20Systems-111827?logo=github)](https://logixa-ds.vercel.app/)
+<!-- /LOGIXA:BADGES -->
+
 Predictable, scoped reactive state management for Dart & Flutter from **Logixa Digital Systems**.
 
 `logixa_state` combines **GetX-style zero-boilerplate atomic reactivity** (`LxSignal`, `LxComputed`, `LxWatch`) with **BLoC-style predictability, tree-scoped lifecycles, and global observability** (`LxBloc`, `LxScope`, `LxAsyncSignal`, `LxSelector`, `LxStateObserver`) — without global mutable singletons (`Get.put`) and without routing/dialog/HTTP bloat.
+
+## Installation
+
+```yaml
+dependencies:
+  logixa_state: ^1.2.1
+```
+
+```dart
+// Pure Dart core — usable in tests, CLIs and server-side code.
+import 'package:logixa_state/core.dart';
+
+// Flutter bindings — widgets, scopes and the i18n scope.
+import 'package:logixa_state/logixa_state.dart';
+```
 
 ## Why `logixa_state`?
 
 | Concern | GetX | BLoC | `logixa_state` |
 | :--- | :--- | :--- | :--- |
-| Boilerplate | Very low | High (events + states + states) | **Low** (`LxStore` + `signal`) |
+| Boilerplate | Very low | High (events + states) | **Low** (`LxStore` + `signal`) |
 | Dependency scoping | Global mutable map by default | `BlocProvider` tree-scoped | **`LxScope` / `LxProvider` tree-scoped** |
 | Granular UI rebuilds | `Obx` (easy, global risk) | `BlocSelector` | **`LxWatch` & `LxSelector`** |
 | Async race safety | Manual | Transformers (`restartable`) | **Built-in `LxAsyncSignal` + `LxQuery`** |
@@ -137,8 +160,8 @@ class CartStore extends LxStore with LxBlocMixin<CartState, CartAction> {
 ```
 
 `LxBlocMixin` lazily creates the underlying `LxBloc` on first access and binds
-it to the store's `autoDispose`, so `store.state`, `store.value`, `store`
-`dispatch(action)` and `store.transitions` work out of the box.
+it to the store's `autoDispose`, so `store.state`, `store.value`,
+`store.dispatch(action)` and `store.transitions` work out of the box.
 
 ### 4. Undo / redo history (`LxHistory`)
 
@@ -231,7 +254,7 @@ translate reactively:
 ```dart
 LxI18nScope(
   i18n: i18n,
-  child: const Directionality(
+  child: Directionality(
     textDirection: TextDirection.rtl,
     child: Column(
       children: [
@@ -266,9 +289,9 @@ save.error;                           // last error, if any
 save.value;                           // LxCommandIdle | Running | Success | Failure
 
 // In UI:
-LxWatch.builder((context) => switch (store.search.value) {
+LxWatch((context) => switch (store.search.value) {
   LxCommandRunning() => const CircularProgressIndicator(),
-  LxCommandFailure(:final error) => Text('\$error'),
+  LxCommandFailure(:final error) => Text('$error'),
   LxCommandSuccess(:final result) => UserList(result),
   LxCommandIdle() => const SizedBox.shrink(),
 });
@@ -293,6 +316,10 @@ LxWatch.builder((context) => switch (store.search.value) {
 
 ### 10. Wire Global Audit Logging (Optional `logixa_logger` bridge)
 
+`LxStateEngine.observer` is a single global hook receiving four lifecycle
+events — `state.create`, `state.change`, `state.error`, `state.dispose` — each
+with a structured context map. Point it at a logger module:
+
 ```dart
 LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrace}) {
   if (error != null) {
@@ -302,6 +329,14 @@ LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrac
   }
 });
 ```
+
+> **Gotcha:** `LogPipeline.minLevel` defaults to `LogLevel.info`, so the
+> `logger.debug` calls above are filtered out unless the pipeline is created
+> with `minLevel: LogLevel.debug`.
+
+`logixa_state` never imports `logixa_logger` — the observer is a plain
+callback. `LxStateChange.toStructuredMap()` produces the `context` payload
+(`label`, `owner`, `previous`, `next`, `timestamp`).
 
 ## API Map
 
@@ -318,12 +353,41 @@ LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrac
 | Localization (Flutter) | `LxI18nScope`, `LxTranslate`, `LxText`, `context.tr` | `package:logixa_state/logixa_state.dart` |
 | Flutter bindings | `LxScope`, `LxProvider`, `LxMultiScope`, `LxWatch`, `LxSelector`, `LxAsyncBuilder`, `LxConsumer`, `LxListener` | `package:logixa_state/logixa_state.dart` |
 
-## Like it? Get in touch
+<!-- LOGIXA:ECOSYSTEM -->
+## Part of the Logixa ecosystem
 
-If `logixa_state` helps your project, please give the package a **like on pub.dev** — it supports the team and helps other developers find it.
+Every Logixa package is **standalone by default** — adopt only what you
+need. They are also designed to compose: no package depends on another,
+so you can mix and match freely without version lock-in.
 
-- **Like on pub.dev**: [pub.dev/packages/logixa_state](https://pub.dev/packages/logixa_state)
-- **Comments, issues or ideas**: [github.com/Mostafa-Falcon/logixa_state/issues](https://github.com/Mostafa-Falcon/logixa_state/issues)
-- **Contact the team**: [logixa-ds.vercel.app](https://logixa-ds.vercel.app/)
+| Package | Use it for |
+| :--- | :--- |
+| [`logixa_db_sync`](https://pub.dev/packages/logixa_db_sync) | Offline-first SQLite to Supabase sync |
+| [`logixa_math`](https://pub.dev/packages/logixa_math) | ERP, payroll, finance and geodesy math |
+| [`logixa_logger`](https://pub.dev/packages/logixa_logger) | Structured, privacy-redacting telemetry |
+| [`logixa_design_system`](https://pub.dev/packages/logixa_design_system) | UI kit, theming and ERP widgets |
 
-Feedback is always welcome — report a bug, request a feature, or tell us how you use the package.
+Integrations are opt-in and live in the host app, not in the libraries:
+bridge `logixa_state` to `logixa_logger` through `LxStateEngine.observer`,
+and feed `logixa_db_sync` (`SyncTelemetry.onEvent` / `SyncConfig.logger`)
+and `logixa_math` (`LxMathTelemetry.onEvent`) into `logixa_logger` with
+`LxTelemetryBridge`. See the [ecosystem guide](https://github.com/Mostafa-Falcon/logixa_ecosystem#readme)
+for end-to-end wiring, including the `LogPipeline.minLevel` gotcha that
+silently drops `debug` records.
+
+<!-- /LOGIXA:ECOSYSTEM -->
+<!-- LOGIXA:FOOTER -->
+## License & changelog
+
+MIT — see the [LICENSE](LICENSE) file and the [CHANGELOG](CHANGELOG.md) for release history.
+
+## Credits
+
+Developed by **Logixa Digital Systems** — Lead Architect:
+Eng. Mostafa Mousa (أبو رحيم / Abu Raheem).
+
+- **Official showcase**: [logixa-ds.vercel.app](https://logixa-ds.vercel.app/)
+- **pub.dev**: [pub.dev/packages/logixa_state](https://pub.dev/packages/logixa_state)
+- **Source**: [github.com/Mostafa-Falcon/logixa_state](https://github.com/Mostafa-Falcon/logixa_state)
+
+<!-- /LOGIXA:FOOTER -->

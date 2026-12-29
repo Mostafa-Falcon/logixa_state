@@ -132,6 +132,14 @@ class _LxScopeState<T extends LxDisposable> extends State<LxScope<T>> {
   T? _store;
   bool _initialized = false;
 
+  /// Whether the current [_store] was created and is owned by this scope.
+  ///
+  /// Kept separate from `widget._ownsLifecycle` so ownership is tracked per
+  /// store instance: when the widget switches between `LxScope(create:)` and
+  /// `LxScope.value` the previous store is disposed or released according to
+  /// the mode it was acquired in, not the new widget's mode.
+  bool _ownsStore = false;
+
   /// Current store snapshot exposed to inherited scope lookups.
   T? get store => _store;
 
@@ -143,12 +151,29 @@ class _LxScopeState<T extends LxDisposable> extends State<LxScope<T>> {
     if (widget._ownsLifecycle) {
       final store = widget._create!(context);
       _store = store;
+      _ownsStore = true;
       if (store is LxStore && !store.isInitialized) {
         store.initialize();
       }
     } else {
       _store = widget._value;
+      _ownsStore = false;
     }
+  }
+
+  /// Releases the current store when it is no longer the one this scope should
+  /// expose.
+  ///
+  /// Only a store this scope created is disposed; an externally provided
+  /// `LxScope.value` is dropped without disposing because its owner is outside
+  /// the widget tree.
+  void _releaseStore() {
+    final previous = _store;
+    if (previous != null && _ownsStore && !previous.isDisposed) {
+      previous.dispose();
+    }
+    _store = null;
+    _ownsStore = false;
   }
 
   @override
@@ -166,21 +191,45 @@ class _LxScopeState<T extends LxDisposable> extends State<LxScope<T>> {
   @override
   void didUpdateWidget(covariant LxScope<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget._ownsLifecycle &&
-        !oldWidget._ownsLifecycle &&
-        !identical(widget._value, _store)) {
-      _store = widget._value;
+    // Same ownership mode: only an external value swap can change the store.
+    if (!widget._ownsLifecycle && !oldWidget._ownsLifecycle) {
+      if (!identical(widget._value, _store)) {
+        _store = widget._value;
+        _ownsStore = false;
+      }
+      return;
+    }
+    // Ownership mode changed (create <-> value). The old store must not leak
+    // into the new mode: dispose it if we owned it, otherwise just release it,
+    // then let the next lookup create or adopt the correct store.
+    if (widget._ownsLifecycle != oldWidget._ownsLifecycle) {
+      _releaseStore();
+      if (!widget._lazy) {
+        _ensureStore();
+      }
+      return;
+    }
+    // Both modes own a store: a new `create` callback means a new instance.
+    if (widget._ownsLifecycle &&
+        oldWidget._ownsLifecycle &&
+        !identical(widget._create, oldWidget._create)) {
+      _releaseStore();
+      if (!widget._lazy) {
+        _ensureStore();
+      }
     }
   }
 
   @override
   void dispose() {
-    if (widget._ownsLifecycle) {
-      final store = _store;
-      if (store != null && !store.isDisposed) {
-        store.dispose();
-      }
+    // Dispose only the store this scope actually owns, regardless of what the
+    // final widget configuration says.
+    final store = _store;
+    if (_ownsStore && store != null && !store.isDisposed) {
+      store.dispose();
     }
+    _store = null;
+    _ownsStore = false;
     super.dispose();
   }
 

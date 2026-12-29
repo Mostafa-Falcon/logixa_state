@@ -64,7 +64,7 @@ void main() {
   });
 
   group('LxTranslations', () {
-    const catalogue = LxTranslations(<String, Map<String, LxTranslation>>{
+    final catalogue = LxTranslations(const <String, Map<String, LxTranslation>>{
       'en': <String, LxTranslation>{
         'greet': 'Hello, {name}!',
         'items': '{count, plural, =0{No items} one{1 item} other{# items}}',
@@ -148,6 +148,132 @@ void main() {
       );
     });
 
+    test('Slavic and Hebrew plural categories follow CLDR', () {
+      String plural(String lang, num count) => LxTranslations.format(
+        '{n, plural, one{one} few{few} many{many} other{other}}',
+        {'n': count},
+        language: lang,
+      );
+
+      // Russian: 1 one, 2 few, 5 many, 21 one, 11 many, 1.5 other.
+      expect(plural('ru', 1), 'one');
+      expect(plural('ru', 2), 'few');
+      expect(plural('ru', 5), 'many');
+      expect(plural('ru', 21), 'one');
+      expect(plural('ru', 11), 'many');
+      expect(plural('ru', 1.5), 'other');
+
+      // Polish: 1 one, 2 few, 5 many, 22 few, 12 many, 1.5 other.
+      expect(plural('pl', 1), 'one');
+      expect(plural('pl', 2), 'few');
+      expect(plural('pl', 5), 'many');
+      expect(plural('pl', 22), 'few');
+      expect(plural('pl', 12), 'many');
+      expect(plural('pl', 1.5), 'other');
+
+      // Czech: 1 one, 2 few, 5 other, 1.5 many.
+      expect(plural('cs', 1), 'one');
+      expect(plural('cs', 2), 'few');
+      expect(plural('cs', 5), 'other');
+      expect(plural('cs', 1.5), 'many');
+
+      // Hebrew: 1 one, 2 two, 20 many, 3 other.
+      expect(
+        LxTranslations.format(
+          '{n, plural, one{one} two{two} many{many} other{other}}',
+          {'n': 1},
+          language: 'he',
+        ),
+        'one',
+      );
+      expect(
+        LxTranslations.format(
+          '{n, plural, one{one} two{two} many{many} other{other}}',
+          {'n': 2},
+          language: 'he',
+        ),
+        'two',
+      );
+      expect(
+        LxTranslations.format(
+          '{n, plural, one{one} two{two} many{many} other{other}}',
+          {'n': 20},
+          language: 'he',
+        ),
+        'many',
+      );
+
+      // English keeps its two-form behaviour.
+      expect(plural('en', 1), 'one');
+      expect(plural('en', 2), 'other');
+    });
+
+    test('exact plural match uses the raw number, not a truncated int', () {
+      // `=1` must not capture 1.5 (the old `number.toInt()` bug).
+      expect(
+        LxTranslations.format(
+          '{n, plural, =1{exactly one} other{# items}}',
+          {'n': 1.5},
+        ),
+        '1.5 items',
+      );
+      expect(
+        LxTranslations.format(
+          '{n, plural, =1.5{one and a half} other{# items}}',
+          {'n': 1.5},
+        ),
+        'one and a half',
+      );
+      expect(
+        LxTranslations.format(
+          '{n, plural, =1{exactly one} other{# items}}',
+          {'n': 1},
+        ),
+        'exactly one',
+      );
+    });
+
+    test('messages are a deep unmodifiable copy of the caller map', () {
+      final source = <String, Map<String, LxTranslation>>{
+        'en': <String, LxTranslation>{'hello': 'Hello'},
+      };
+      final catalogue = LxTranslations(source);
+
+      // Mutating the caller's map after construction must not leak in.
+      source['en']!['hello'] = 'Hacked';
+      source['fr'] = <String, LxTranslation>{'hello': 'Bonjour'};
+      expect(catalogue.translate(LxLocale.en, 'hello'), 'Hello');
+      expect(catalogue.lookup(const LxLocale('fr'), 'hello'), isNull);
+
+      // The catalogue itself is unmodifiable at both levels.
+      expect(
+        () => catalogue.messages['en']!['x'] = 'y',
+        throwsUnsupportedError,
+      );
+      expect(
+        () => catalogue.messages['fr'] = <String, LxTranslation>{},
+        throwsUnsupportedError,
+      );
+    });
+
+    test('translate reports missing keys through the static hook', () {
+      final reported = <String>[];
+      final previous = LxTranslations.onMissingKey;
+      LxTranslations.onMissingKey = (locale, key) =>
+          reported.add('${locale.code}:$key');
+      addTearDown(() => LxTranslations.onMissingKey = previous);
+
+      final c = LxTranslations(const <String, Map<String, LxTranslation>>{
+        'en': <String, LxTranslation>{'a': 'A'},
+      });
+      expect(c.translate(LxLocale.en, 'nope'), 'nope');
+      expect(reported, <String>['en:nope']);
+
+      // A hit does not report.
+      expect(c.translate(LxLocale.en, 'a'), 'A');
+      expect(reported, <String>['en:nope']);
+    });
+
     test('merge extends a locale in a copy', () {
       final merged = catalogue.merge('en', {'bye': 'Bye {name}'});
       expect(merged.translate(LxLocale.en, 'bye', {'name': 'X'}), 'Bye X');
@@ -156,7 +282,7 @@ void main() {
     });
 
     test('lookup falls back to base language catalogue', () {
-      const c = LxTranslations(<String, Map<String, LxTranslation>>{
+      final c = LxTranslations(const <String, Map<String, LxTranslation>>{
         'en': {'a': 'A'},
       });
       expect(c.translate(const LxLocale('en', 'US'), 'a'), 'A');
@@ -171,7 +297,7 @@ void main() {
     setUp(() {
       missing.clear();
       i18n = LxI18n(
-        translations: const LxTranslations(<String, Map<String, LxTranslation>>{
+        translations: LxTranslations(const <String, Map<String, LxTranslation>>{
           'en': <String, LxTranslation>{
             'greet': 'Hello, {name}!',
             'title': 'Home',
@@ -346,7 +472,7 @@ void main() {
       tester,
     ) async {
       final i18n = LxI18n(
-        translations: const LxTranslations(<String, Map<String, LxTranslation>>{
+        translations: LxTranslations(const <String, Map<String, LxTranslation>>{
           'en': <String, LxTranslation>{
             'greet': 'Hello, {name}!',
             'items': '{count, plural, one{1 item} other{# items}}',

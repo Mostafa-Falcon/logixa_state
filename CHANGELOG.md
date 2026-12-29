@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.2.1
+
+- **Fixed `LxQuery.ensureLoaded()` never fetching.** `LxAsyncSignal` starts in
+  the `LxAsyncLoading` state, so `ensureLoaded()` saw `isLoading == true` and
+  returned early without ever invoking the loader. The query now tracks
+  in-flight requests explicitly, so the documented idempotent first load
+  (safe in `initState` / `build`) actually runs, and concurrent calls share a
+  single request instead of racing.
+- **Fixed `LxCommand.value` not being reactive.** The getter used `peek()`,
+  which never registers a dependency, so the documented
+  `LxWatch((_) => switch (command.value) { ... })` pattern never rebuilt on
+  lifecycle transitions. `value` is now a reactive read and a new `peek()`
+  accessor is available for deliberate non-reactive snapshots.
+- **Removed the accidental `material_ui` runtime dependency.** It was an
+  unrelated pub.dev package pulled in by a wrong auto-import in two test
+  files; both now import `package:flutter/material.dart`. The package keeps
+  its zero-unnecessary-dependency guarantee.
+- **README correctness pass.** Fixed the `LxWatch.builder` call that does not
+  exist, the `const Directionality` wrapper around a non-const argument map,
+  the duplicated `states` in the comparison table, the broken
+  `store`/`dispatch(action)` sentence, and the `\$error` escape that printed
+  the literal `$error` string. Added an `Installation` section and the
+  standard Logixa badge header, ecosystem table, License and Credits footer.
+- **Added `test/readme_examples_test.dart`.** Every Dart snippet in the
+  README is now compiled and executed by the test suite, so the
+  documentation cannot drift from the public API again.
+- **Added `example/main.dart`.** A runnable standalone example covering
+  `LxStore` + `LxComputed`, `LxDependencyTracker`, and `LxBloc` middleware —
+  this also restores the 10 pub.dev points for a package example.
+- **Observer failures are now isolated from state updates.**
+  `LxStateEngine.notifyCreate/notifyChange/notifyError/notifyDispose` route
+  through a guarded helper, so a throwing `LxStateObserver` (telemetry, logging,
+  analytics) can no longer abort a signal write before its listeners are
+  notified. The failure is surfaced through the new
+  `LxStateEngine.onObserverError` hook instead.
+- **Fixed `LxScope` ownership transitions.** Switching a scope between
+  `LxScope(create:)` and `LxScope.value` (or swapping the `create` callback)
+  previously left a stale store in place and could dispose an externally owned
+  store on unmount. The state now tracks per-instance ownership, disposes only
+  stores it created, and releases/recreates on mode changes.
+- **`LxTranslations` is truly immutable.** The constructor is no longer `const`
+  and deep-copies both map levels into unmodifiable views, so mutating the
+  caller's map after construction cannot change the catalogue.
+- **Correct CLDR plural categories.** `one`/`few`/`many`/`other` now follow the
+  CLDR rules for `ru`, `uk`, `bg`, `sr`, `hr`, `pl`, `cs`, `sk` and `he`
+  (previously all of them collapsed to `other`), and fractional values such as
+  `1.5` are no longer treated as `1`.
+- **Exact plural branches use the raw number.** `{n, plural, =1{...}}` no
+  longer captures `1.5` through `number.toInt()`; `=1.5` now matches 1.5.
+- **`LxBloc` commits state before broadcasting.** A synchronous `bloc.stream`
+  listener reading `bloc.value` / `bloc.read()` now observes the new state
+  instead of the previous one.
+- **`LxTranslations.translate` reports missing keys.** The documented
+  `onMissingKey` hook is now actually invoked when a key misses every
+  catalogue.
+- Total suite: 82/82 passing, `dart analyze` clean.
+
+
 ## 1.2.0
 
 - **Built-in localization (`i18n`)**: `LxLocale` (BCP-47 parsing/normalisation),

@@ -1,5 +1,6 @@
 import 'package:logixa_state/src/core/lx_disposable.dart';
 import 'package:logixa_state/src/core/lx_observer.dart';
+import 'package:logixa_state/src/core/lx_trace.dart';
 
 part 'lx_reactive_batch.dart';
 
@@ -137,7 +138,11 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable {
         timestamp: DateTime.now().toUtc(),
       ),
     );
-    _scheduleNotify();
+    lxTrace(
+      'LxSignal.write',
+      _scheduleNotify,
+      args: <String, Object?>{'label': debugLabel ?? 'LxSignal'},
+    );
   }
 
   @override
@@ -254,6 +259,14 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     if (_disposed && _hasValue) {
       return _cachedValue;
     }
+    return lxTrace(
+      'LxComputed.recompute',
+      _recomputeBody,
+      args: <String, Object?>{'label': debugLabel ?? 'LxComputed'},
+    );
+  }
+
+  T _recomputeBody() {
     _isComputing = true;
     final nextDependencies = <LxListenable>{};
     try {

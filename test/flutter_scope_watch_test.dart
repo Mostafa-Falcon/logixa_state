@@ -1,6 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logixa_state/logixa_state.dart';
-import 'package:material_ui/material_ui.dart';
 
 class _CounterStore extends LxStore {
   late final LxSignal<int> count = signal<int>(0, debugLabel: 'counter.count');

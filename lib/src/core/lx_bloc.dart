@@ -4,6 +4,7 @@ import 'package:logixa_state/src/core/lx_async.dart';
 import 'package:logixa_state/src/core/lx_disposable.dart';
 import 'package:logixa_state/src/core/lx_observer.dart';
 import 'package:logixa_state/src/core/lx_reactive.dart';
+import 'package:logixa_state/src/core/lx_trace.dart';
 import 'package:meta/meta.dart';
 
 /// Immutable description of a single synchronous state transition emitted by
@@ -124,6 +125,17 @@ class LxBloc<State, Action> implements LxDisposable {
     if (_disposed) {
       throw StateError('Cannot dispatch to a disposed LxBloc($debugLabel).');
     }
+    return lxTrace(
+      'LxBloc.dispatch',
+      () => _dispatchBody(action),
+      args: <String, Object?>{
+        'bloc': debugLabel ?? 'LxBloc',
+        'action': action.runtimeType.toString(),
+      },
+    );
+  }
+
+  State _dispatchBody(Action action) {
     final current = _state.peek();
     final next = _reduceWithMiddleware(_middleware)(current, action);
     final transition = LxTransition<State, Action>(
@@ -131,11 +143,16 @@ class LxBloc<State, Action> implements LxDisposable {
       action: action,
       state: next,
     );
+    // Commit the state **before** broadcasting the transition. The stream is
+    // a synchronous broadcast, so a listener that reads `bloc.value` or
+    // `bloc.read()` inside its handler must observe `next`, not the previous
+    // state. `_onTransition` is a lifecycle hook that only reports, so it can
+    // run first without breaking that invariant.
     _onTransition?.call(transition);
+    _state.value = next;
     if (!_transitionController.isClosed) {
       _transitionController.add(transition);
     }
-    _state.value = next;
     return next;
   }
 

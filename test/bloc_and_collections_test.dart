@@ -77,6 +77,24 @@ void main() {
       expect(bloc.isDisposed, isTrue);
     });
 
+    test('stream listeners observe the new state, not the previous one', () {
+      final bloc = _CounterBloc();
+      // The transition stream is a synchronous broadcast, so a listener that
+      // reads `bloc.value` must already see the committed `next` state.
+      final observed = <int>[];
+      final subscription = bloc.stream.listen((t) {
+        expect(t.state, bloc.value);
+        observed.add(bloc.value);
+      });
+      addTearDown(subscription.cancel);
+
+      bloc.dispatch(_CounterAction.increment);
+      bloc.dispatch(_CounterAction.increment);
+
+      expect(observed, <int>[1, 2]);
+      bloc.dispose();
+    });
+
     test('middleware can gate and transform actions', () {
       var blocked = 0;
       final bloc = _CounterBloc(
@@ -129,6 +147,34 @@ void main() {
         () => bloc.dispatch(_CounterAction.reset),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test('observer events carry structured maps for telemetry', () {
+      final events = <String>[];
+      final contexts = <Map<String, Object?>>[];
+      LxStateEngine.observer = LxCallbackStateObserver((
+        event,
+        context, {
+        error,
+        stackTrace,
+      }) {
+        events.add(event);
+        contexts.add(context);
+      });
+      addTearDown(() => LxStateEngine.observer = null);
+
+      final bloc = _CounterBloc();
+      bloc.dispatch(_CounterAction.increment);
+
+      expect(events, contains('state.change'));
+      final changeContext = contexts[events.indexOf('state.change')];
+      expect(changeContext['label'], isA<String>());
+      expect(changeContext['owner'], 'LxSignal<int>');
+      expect(changeContext['next'], '1');
+      // Disposing the store emits the observer's dispose notification.
+      final store = _CounterStore();
+      store.dispose();
+      expect(events, contains('state.dispose'));
     });
 
     test('dispatchDeferred executes asynchronously', () async {
@@ -279,6 +325,66 @@ void main() {
       expect(history.canRedo, isFalse);
       expect(history.value, 1);
       history.dispose();
+    });
+
+    test('stays bounded under heavy commit load', () {
+      final history = LxHistory<int>(initialState: 0, maxHistory: 50);
+
+      // 10x the configured cap: all three internal collections must stay
+      // capped at maxHistory, proving no unbounded retention on hot paths.
+      for (var i = 1; i <= 500; i++) {
+        history.commit(i);
+      }
+
+      expect(history.value, 500);
+      expect(history.undoDepth, 50);
+      expect(history.redoDepth, 0);
+      expect(history.transitionCount, 50);
+      expect(history.transitions, hasLength(50));
+      // Oldest retained entry is the 50th most recent commit.
+      expect(history.transitions.first.state, 451);
+      expect(history.transitions.last.state, 500);
+
+      history.dispose();
+    });
+
+    test('undo/redo churn keeps both stacks bounded', () {
+      final history = LxHistory<int>(initialState: 0, maxHistory: 20);
+      for (var i = 1; i <= 100; i++) {
+        history.commit(i);
+      }
+
+      // Interleave undo/redo repeatedly; neither stack may exceed the cap.
+      for (var i = 0; i < 200; i++) {
+        history.undo();
+        history.redo();
+      }
+
+      expect(history.undoDepth, lessThanOrEqualTo(20));
+      expect(history.redoDepth, lessThanOrEqualTo(20));
+      expect(history.transitionCount, lessThanOrEqualTo(20));
+
+      history.dispose();
+    });
+
+    test('dispose releases retained history and transitions', () {
+      final history = LxHistory<int>(initialState: 0, maxHistory: 10);
+      for (var i = 1; i <= 10; i++) {
+        history.commit(i);
+      }
+      expect(history.undoDepth, 10);
+      expect(history.transitionCount, 10);
+
+      history.dispose();
+
+      // Disposed history must not pin state snapshots or accept new writes.
+      expect(history.undoDepth, 0);
+      expect(history.redoDepth, 0);
+      expect(history.transitionCount, 0);
+      expect(history.undo(), isFalse);
+      expect(history.redo(), isFalse);
+      history.commit(11);
+      expect(history.value, 10);
     });
   });
 

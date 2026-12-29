@@ -62,6 +62,18 @@ class LxQuery<T> implements LxDisposable {
     debugLabel: debugLabel,
   );
 
+  /// Whether a request issued by this query is currently in flight.
+  ///
+  /// The underlying [LxAsyncSignal] starts in [LxAsyncLoading], so its
+  /// `isLoading` flag cannot distinguish "never loaded" from "loading right
+  /// now". This flag tracks the latter, which is what [ensureLoaded] needs in
+  /// order to stay idempotent without swallowing the first load.
+  bool _inFlight = false;
+
+  /// The in-flight request, so concurrent [ensureLoaded] calls await the same
+  /// future instead of starting a second fetch.
+  Future<T?>? _pending;
+
   /// The underlying async signal backing this query.
   LxAsyncSignal<T> get signal => _runner;
 
@@ -94,12 +106,29 @@ class LxQuery<T> implements LxDisposable {
   };
 
   /// Executes the query and returns the result (stale requests are ignored).
-  Future<T?> refresh() => _runner.run(_queryFn);
+  Future<T?> refresh() {
+    final future = _runner.run(_queryFn);
+    _inFlight = true;
+    _pending = future;
+    return future.whenComplete(() {
+      if (identical(_pending, future)) {
+        _inFlight = false;
+        _pending = null;
+      }
+    });
+  }
 
   /// Executes the query only when no data nor active request exists.
+  ///
+  /// Safe to call from `initState` or `build`: concurrent calls share a single
+  /// request, and repeated calls after a successful load do not re-fetch.
   Future<T?> ensureLoaded() {
-    if (hasData || isLoading) {
+    if (hasData) {
       return Future<T?>.value(data);
+    }
+    final pending = _pending;
+    if (_inFlight && pending != null) {
+      return pending;
     }
     return refresh();
   }

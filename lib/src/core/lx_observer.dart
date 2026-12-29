@@ -137,6 +137,32 @@ abstract final class LxStateEngine {
   /// Optional active [LxStateObserver] receiving all state lifecycle events.
   static LxStateObserver? observer;
 
+  /// Called when the active [observer] throws.
+  ///
+  /// Observer failures are isolated from state updates: a bug in telemetry,
+  /// logging or analytics must never stop a signal from notifying its
+  /// listeners. The failure is reported here instead of propagating into the
+  /// reactive pipeline.
+  static void Function(
+    String event,
+    Object error,
+    StackTrace stackTrace,
+  )?
+  onObserverError;
+
+  /// Runs [body] with observer isolation.
+  ///
+  /// Any error thrown by the observer is swallowed and forwarded to
+  /// [onObserverError], so the state transition that triggered the
+  /// notification always completes.
+  static void _isolate(String event, void Function() body) {
+    try {
+      body();
+    } on Object catch (error, stackTrace) {
+      onObserverError?.call(event, error, stackTrace);
+    }
+  }
+
   /// Emits [LxStateObserver.onCreate] safely without letting observer bugs
   /// break app flow.
   static void notifyCreate(LxDisposable store) {
@@ -144,12 +170,16 @@ abstract final class LxStateEngine {
     if (current == null) {
       return;
     }
-    current.onCreate(store);
+    _isolate('create', () => current.onCreate(store));
   }
 
   /// Emits [LxStateObserver.onChange] safely.
   static void notifyChange(LxStateChange<Object?> change) {
-    observer?.onChange(change);
+    final current = observer;
+    if (current == null) {
+      return;
+    }
+    _isolate('change', () => current.onChange(change));
   }
 
   /// Emits [LxStateObserver.onError] safely.
@@ -159,11 +189,22 @@ abstract final class LxStateEngine {
     StackTrace stackTrace, {
     String? label,
   }) {
-    observer?.onError(owner, error, stackTrace, label: label);
+    final current = observer;
+    if (current == null) {
+      return;
+    }
+    _isolate(
+      'error',
+      () => current.onError(owner, error, stackTrace, label: label),
+    );
   }
 
   /// Emits [LxStateObserver.onDispose] safely.
   static void notifyDispose(LxDisposable store) {
-    observer?.onDispose(store);
+    final current = observer;
+    if (current == null) {
+      return;
+    }
+    _isolate('dispose', () => current.onDispose(store));
   }
 }

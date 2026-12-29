@@ -182,6 +182,9 @@ class LxHistory<State> implements LxDisposable {
   /// stack and clearing the redo stack. Committing the current state is a
   /// no-op so undo depth is never grown by redundant writes.
   void commit(State next) {
+    if (_bloc.isDisposed) {
+      return;
+    }
     final previous = _bloc.value;
     if (previous == next) {
       return;
@@ -196,7 +199,7 @@ class LxHistory<State> implements LxDisposable {
 
   /// Reverts the most recent commit.
   bool undo() {
-    if (_undoStack.isEmpty) {
+    if (_undoStack.isEmpty || _bloc.isDisposed) {
       return false;
     }
     final entry = _undoStack.removeLast();
@@ -207,7 +210,7 @@ class LxHistory<State> implements LxDisposable {
 
   /// Re-applies the most recently undone commit.
   bool redo() {
-    if (_redoStack.isEmpty) {
+    if (_redoStack.isEmpty || _bloc.isDisposed) {
       return false;
     }
     final entry = _redoStack.removeLast();
@@ -222,8 +225,15 @@ class LxHistory<State> implements LxDisposable {
     _redoStack.clear();
   }
 
+  /// Releases the reducer, the retained history entries and the transition
+  /// log so a disposed history cannot pin state snapshots in memory.
   @override
-  void dispose() => _bloc.dispose();
+  void dispose() {
+    _undoStack.clear();
+    _redoStack.clear();
+    _transitions.clear();
+    _bloc.dispose();
+  }
 }
 
 /// Internal immutable commit entry tracked on undo/redo stacks.

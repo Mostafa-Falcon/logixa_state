@@ -118,8 +118,16 @@ abstract class LxCommandBase<T> implements LxDisposable {
   /// Reactive lifecycle snapshot.
   LxReadable<LxCommandState<T>> get state => _state;
 
+  /// Current lifecycle snapshot.
+  ///
+  /// Reading this inside an `LxWatch` / `LxComputed` registers a dependency,
+  /// so the widget rebuilds when the command transitions between
+  /// idle / running / success / failure. Use [peek] when you deliberately
+  /// want a non-reactive snapshot (for example inside a callback).
+  LxCommandState<T> get value => _state.value;
+
   /// Current snapshot without creating a dependency.
-  LxCommandState<T> get value => _state.peek();
+  LxCommandState<T> peek() => _state.peek();
 
   /// Whether a run is in flight.
   bool get isRunning => _state.peek().isRunning;
