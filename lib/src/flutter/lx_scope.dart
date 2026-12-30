@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import 'package:logixa_state/core.dart';
@@ -25,15 +27,23 @@ class LxScope<T extends LxDisposable> extends StatefulWidget
   /// When [lazy] is true the store is built on the first descendant lookup
   /// instead of immediately during mount, matching provider-style usage
   /// without losing tree-scoped ownership.
+  ///
+  /// When [autoStart] is true (the default) a store created here is also
+  /// started through [LxStore.start], so async `onStart` hooks run without a
+  /// manual call. Start failures are reported through
+  /// [LxStateEngine.observer] and kept on [LxStore.startError] rather than
+  /// thrown into the widget tree, so one failed service never blanks the app.
   const LxScope({
     required T Function(BuildContext context) create,
     required this.child,
     bool lazy = false,
+    bool autoStart = true,
     super.key,
   }) : _create = create,
        _value = null,
        _ownsLifecycle = true,
-       _lazy = lazy;
+       _lazy = lazy,
+       _autoStart = autoStart;
 
   /// Provides an externally managed [value] to descendants without disposing it
   /// when this widget unmounts.
@@ -44,7 +54,8 @@ class LxScope<T extends LxDisposable> extends StatefulWidget
   }) : _create = null,
        _value = value,
        _ownsLifecycle = false,
-       _lazy = false;
+       _lazy = false,
+       _autoStart = false;
 
   /// Creates a reusable [LxScopeEntry] factory for [LxMultiScope].
   static LxScopeEntry create<T extends LxDisposable>(
@@ -60,6 +71,7 @@ class LxScope<T extends LxDisposable> extends StatefulWidget
   final T? _value;
   final bool _ownsLifecycle;
   final bool _lazy;
+  final bool _autoStart;
 
   /// Subtree that can access the provided store via [of], [maybeOf], or
   /// `context.readLx<T>()`.
@@ -124,6 +136,7 @@ class LxScope<T extends LxDisposable> extends StatefulWidget
         key: key,
         create: _create!,
         lazy: _lazy,
+        autoStart: _autoStart,
         child: child,
       );
     }
@@ -163,13 +176,30 @@ class _LxScopeState<T extends LxDisposable> extends State<LxScope<T>> {
       final store = widget._create!(context);
       _store = store;
       _ownsStore = true;
-      if (store is LxStore && !store.isInitialized) {
-        store.initialize();
+      if (store is LxStore) {
+        if (!store.isInitialized) {
+          store.initialize();
+        }
+        if (widget._autoStart) {
+          _startStore(store);
+        }
       }
     } else {
       _store = widget._value;
       _ownsStore = false;
     }
+  }
+
+  /// Runs [LxStore.start] without letting a failed service tear down the
+  /// widget subtree.
+  void _startStore(LxStore store) {
+    unawaited(
+      store.start().catchError((Object error, StackTrace stackTrace) {
+        // `start` already reported through LxStateEngine; swallow here so the
+        // widget tree stays alive and `store.startError` is what UI reads.
+        return;
+      }),
+    );
   }
 
   /// Releases the current store when it is no longer the one this scope should

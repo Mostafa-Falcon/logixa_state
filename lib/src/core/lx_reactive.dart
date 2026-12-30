@@ -514,3 +514,23 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable, _LxDirtySource {
     _dirtyListeners.clear();
   }
 }
+
+/// Extension adding a one-line subscription handle to any reactive source.
+extension LxReadableSub on LxListenable {
+  /// Registers [listener] and returns a teardown handle that unregisters it.
+  ///
+  /// Handy in `initState` / `onInit` where the matching `removeListener` call
+  /// lives far away:
+  ///
+  /// ```dart
+  /// void initState() {
+  ///   super.initState();
+  ///   final stop = store.count.sub(() => setState(() {}));
+  ///   _teardowns.add(stop);
+  /// }
+  /// ```
+  LxTeardown sub(LxVoidCallback listener) {
+    addListener(listener);
+    return () => removeListener(listener);
+  }
+}

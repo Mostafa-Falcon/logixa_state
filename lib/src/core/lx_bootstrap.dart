@@ -256,6 +256,53 @@ class LxAppBootstrap extends LxStore {
     tasks.forEach(add);
   }
 
+  /// Registers a store's [LxStore.start] as a named startup task.
+  ///
+  /// ```dart
+  /// bootstrap.addAll([
+  ///   LxAppBootstrap.taskOf('database', localDb),
+  ///   LxAppBootstrap.taskOf('sync', syncService),
+  /// ]);
+  /// ```
+  ///
+  /// [taskOf] is the factory form; the returned [LxInitTask] carries the
+  /// store as its value so [results] can recover it.
+  void addStore(
+    String name,
+    LxStore store, {
+    Duration? timeout,
+    Future<void> Function()? rollback,
+  }) {
+    add(
+      LxInitTask(
+        name: name,
+        run: () async {
+          await store.start();
+          return store;
+        },
+        rollback: rollback,
+        timeout: timeout,
+      ),
+    );
+  }
+
+  /// Builds a named startup task that runs [store].start() and resolves to
+  /// [store].
+  static LxInitTask taskOf(
+    String name,
+    LxStore store, {
+    Duration? timeout,
+    Future<void> Function()? rollback,
+  }) => LxInitTask(
+    name: name,
+    run: () async {
+      await store.start();
+      return store;
+    },
+    rollback: rollback,
+    timeout: timeout,
+  );
+
   /// Executes every registered task concurrently and resolves with whether the
   /// bootstrap is ready.
   ///
