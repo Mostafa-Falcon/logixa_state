@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.2
+
+- **Diamond dependency glitch eliminated.** A derived value with two paths to
+  the same source (`a -> b`, `a -> c`, `(b, c) -> d`) previously recomputed
+  and notified with a torn, intermediate pair (for example `[23, 50]`) because
+  each branch eagerly pushed its own notification before the other had run.
+  `LxSignal`/`LxComputed` now mark the whole downstream subgraph dirty before
+  any listener runs, so a downstream read always recomputes once against
+  consistent upstream values and notifies only when the delivered value
+  actually changes (`_lastNotifiedValue`).
+- **Lifecycle and leak coverage.** `test/competitive_lifecycle_test.dart`
+  adds 200 mount/unmount cycles, pending async disposal, a batched diamond
+  case and a 2,000-signal fan-out.
+- **Flutter-free core unchanged.** `dart analyze --fatal-infos` clean; the
+  suite is 106/106 passing.
+
 ## 1.3.1
 
 - **`LxQuery` shares one request between concurrent `ensureLoaded` callers.**

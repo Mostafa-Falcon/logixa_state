@@ -8,6 +8,14 @@
 [![Logixa Digital Systems](https://img.shields.io/badge/Logixa-Digital%20Systems-111827?logo=github)](https://logixa-ds.vercel.app/)
 <!-- /LOGIXA:BADGES -->
 
+<!-- LOGIXA:COMPANY -->
+Built and maintained by **Logixa Digital Systems** — Lead Architect: Eng. Mostafa Mousa (أبو رحيم / Abu Raheem).
+
+Predictable, scoped reactive state management for Dart and Flutter — GetX-style atomic reactivity with BLoC-style predictability, tree-scoped lifecycles and global observability.
+
+> [logixa-ds.vercel.app](https://logixa-ds.vercel.app/)  ·  MIT licensed  ·  Dart ^3.8.0  ·  Flutter >=3.24.0
+<!-- /LOGIXA:COMPANY -->
+
 Predictable, scoped reactive state management for Dart & Flutter from **Logixa Digital Systems**.
 
 `logixa_state` combines **GetX-style zero-boilerplate atomic reactivity** (`LxSignal`, `LxComputed`, `LxWatch`) with **BLoC-style predictability, tree-scoped lifecycles, and global observability** (`LxBloc`, `LxScope`, `LxAsyncSignal`, `LxSelector`, `LxStateObserver`) — without global mutable singletons (`Get.put`) and without routing/dialog/HTTP bloat.
@@ -16,7 +24,7 @@ Predictable, scoped reactive state management for Dart & Flutter from **Logixa D
 
 ```yaml
 dependencies:
-  logixa_state: ^1.3.1
+  logixa_state: ^1.3.2
 ```
 
 ```dart
@@ -378,20 +386,26 @@ so you can mix and match freely without version lock-in.
 
 | Package | Use it for |
 | :--- | :--- |
+| [`logixa_design_system`](https://pub.dev/packages/logixa_design_system) | UI kit, theming and ERP widgets |
+| **`logixa_state`** (this package) | Signals, BLoC, commands and Arabic i18n |
 | [`logixa_db_sync`](https://pub.dev/packages/logixa_db_sync) | Offline-first SQLite to Supabase sync |
 | [`logixa_math`](https://pub.dev/packages/logixa_math) | ERP, payroll, finance and geodesy math |
 | [`logixa_logger`](https://pub.dev/packages/logixa_logger) | Structured, privacy-redacting telemetry |
-| [`logixa_design_system`](https://pub.dev/packages/logixa_design_system) | UI kit, theming and ERP widgets |
+| [`logixa_router`](https://pub.dev/packages/logixa_router) | Typed pure-Dart routing and navigation |
+| [`logixa_cli`](https://pub.dev/packages/logixa_cli) | Developer CLI: diagnostics, compatibility and codegen |
+| [`logixa_ecosystem`](https://pub.dev/packages/logixa_ecosystem) | Integration guide and verification suite |
 
 Integrations are opt-in and live in the host app, not in the libraries:
 bridge `logixa_state` to `logixa_logger` through `LxStateEngine.observer`,
-and feed `logixa_db_sync` (`SyncTelemetry.onEvent` / `SyncConfig.logger`)
-and `logixa_math` (`LxMathTelemetry.onEvent`) into `logixa_logger` with
-`LxTelemetryBridge`. See the [ecosystem guide](https://github.com/Mostafa-Falcon/logixa_ecosystem#readme)
+and feed `logixa_db_sync` (`SyncTelemetry.onEvent` / `SyncConfig.logger`),
+`logixa_math` (`LxMathTelemetry.onEvent`) and `logixa_router`
+(route/guard events) into `logixa_logger` with `LxTelemetryBridge`. See the
+[ecosystem guide](https://github.com/Mostafa-Falcon/logixa_ecosystem#readme)
 for end-to-end wiring, including the `LogPipeline.minLevel` gotcha that
 silently drops `debug` records.
 
 <!-- /LOGIXA:ECOSYSTEM -->
+
 <!-- LOGIXA:FOOTER -->
 ## License & changelog
 

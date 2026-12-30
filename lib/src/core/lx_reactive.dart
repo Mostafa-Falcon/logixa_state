@@ -83,9 +83,14 @@ T lxUntracked<T>(T Function() action) {
 
 bool _defaultEquals<T>(T previous, T next) => previous == next;
 
+abstract interface class _LxDirtySource implements LxListenable {
+  void addDirtyListener(LxVoidCallback listener);
+  void removeDirtyListener(LxVoidCallback listener);
+}
+
 /// Atomic mutable reactive container with equality deduplication and batch
 /// coalescing.
-class LxSignal<T> implements LxWritable<T>, LxDisposable {
+class LxSignal<T> implements LxWritable<T>, LxDisposable, _LxDirtySource {
   /// Creates a signal holding [initialValue].
   LxSignal(
     T initialValue, {
@@ -100,6 +105,7 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable {
   final LxEquality<T> _equals;
   final LxDisposable? _owner;
   final Set<LxVoidCallback> _listeners = <LxVoidCallback>{};
+  final Set<LxVoidCallback> _dirtyListeners = <LxVoidCallback>{};
   bool _disposed = false;
 
   @override
@@ -140,7 +146,10 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable {
     );
     lxTrace(
       'LxSignal.write',
-      _scheduleNotify,
+      () {
+        _markDerivedDirty();
+        _scheduleNotify();
+      },
       args: <String, Object?>{'label': debugLabel ?? 'LxSignal'},
     );
   }
@@ -156,7 +165,29 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable {
     if (_disposed) {
       return;
     }
+    _markDerivedDirty();
     _scheduleNotify();
+  }
+
+  void _markDerivedDirty() {
+    if (_dirtyListeners.isEmpty) {
+      return;
+    }
+    for (final listener in List<LxVoidCallback>.of(_dirtyListeners)) {
+      listener();
+    }
+  }
+
+  @override
+  void addDirtyListener(LxVoidCallback listener) {
+    if (!_disposed) {
+      _dirtyListeners.add(listener);
+    }
+  }
+
+  @override
+  void removeDirtyListener(LxVoidCallback listener) {
+    _dirtyListeners.remove(listener);
   }
 
   void _scheduleNotify() {
@@ -212,12 +243,13 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable {
     }
     _disposed = true;
     _listeners.clear();
+    _dirtyListeners.clear();
   }
 }
 
 /// Lazy, memoized derived reactive value that automatically tracks any
 /// [LxReadable] accessed while evaluating its compute callback.
-class LxComputed<T> implements LxReadable<T>, LxDisposable {
+class LxComputed<T> implements LxReadable<T>, LxDisposable, _LxDirtySource {
   /// Creates a derived reactive value backed by [compute].
   LxComputed(
     T Function() compute, {
@@ -232,10 +264,13 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
   final LxEquality<T> _equals;
   final LxDisposable? _owner;
   final Set<LxVoidCallback> _listeners = <LxVoidCallback>{};
+  final Set<LxVoidCallback> _dirtyListeners = <LxVoidCallback>{};
   final Set<LxListenable> _dependencies = <LxListenable>{};
 
   late T _cachedValue;
+  late T _lastNotifiedValue;
   bool _hasValue = false;
+  bool _hasLastNotified = false;
   bool _dirty = true;
   bool _isComputing = false;
   bool _disposed = false;
@@ -323,9 +358,41 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     }
   }
 
+  void _markDirty() {
+    if (_disposed || _dirty) {
+      return;
+    }
+    _dirty = true;
+    _markDerivedDirty();
+  }
+
+  void _markDerivedDirty() {
+    if (_dirtyListeners.isEmpty) {
+      return;
+    }
+    for (final listener in List<LxVoidCallback>.of(_dirtyListeners)) {
+      listener();
+    }
+  }
+
+  @override
+  void addDirtyListener(LxVoidCallback listener) {
+    if (!_disposed) {
+      _dirtyListeners.add(listener);
+    }
+  }
+
+  @override
+  void removeDirtyListener(LxVoidCallback listener) {
+    _dirtyListeners.remove(listener);
+  }
+
   void _detachAllDependencies() {
     for (final dep in _dependencies) {
       dep.removeListener(_onDependencyChanged);
+      if (dep is _LxDirtySource) {
+        dep.removeDirtyListener(_markDirty);
+      }
     }
     _dependencies.clear();
   }
@@ -334,11 +401,17 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     for (final dep in _dependencies) {
       if (!nextDependencies.contains(dep)) {
         dep.removeListener(_onDependencyChanged);
+        if (dep is _LxDirtySource) {
+          dep.removeDirtyListener(_markDirty);
+        }
       }
     }
     for (final dep in nextDependencies) {
       if (!_dependencies.contains(dep)) {
         dep.addListener(_onDependencyChanged);
+        if (dep is _LxDirtySource) {
+          dep.addDirtyListener(_markDirty);
+        }
       }
     }
     _dependencies
@@ -350,34 +423,36 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     if (_disposed) {
       return;
     }
+    _markDirty();
     if (_listeners.isEmpty) {
       _dirty = true;
       return;
     }
 
-    // Eagerly re-evaluate when observed so downstream listeners do not
-    // rebuild when the derived result stays equal.
-    final previous = _hasValue ? _cachedValue : null;
-    final hadValue = _hasValue;
-    _dirty = true;
-    final T next;
-    try {
-      next = _recompute();
-    } on Object catch (error, stackTrace) {
-      // A failed eager recomputation must not escape into the emitting
-      // signal's listener loop. The computed stays dirty so the next read
-      // retries, and downstream listeners are notified to surface the error.
-      _dirty = true;
-      LxStateEngine.notifyError(
-        _owner,
-        error,
-        stackTrace,
-        label: debugLabel ?? 'LxComputed',
-      );
-      _emitNow();
-      return;
+    // Recompute if dirty (or already eagerly pulled by a downstream diamond
+    // reader during phase 1), and notify only if the observable value differs
+    // from the last value delivered to downstream listeners.
+    if (_dirty || !_hasValue) {
+      try {
+        _recompute();
+      } on Object catch (error, stackTrace) {
+        // A failed eager recomputation must not escape into the emitting
+        // signal's listener loop. The computed stays dirty so the next read
+        // retries, and downstream listeners are notified to surface the error.
+        _dirty = true;
+        LxStateEngine.notifyError(
+          _owner,
+          error,
+          stackTrace,
+          label: debugLabel ?? 'LxComputed',
+        );
+        _emitNow();
+        return;
+      }
     }
-    if (!hadValue || !_equals(previous as T, next)) {
+    if (!_hasLastNotified || !_equals(_lastNotifiedValue, _cachedValue)) {
+      _lastNotifiedValue = _cachedValue;
+      _hasLastNotified = true;
       if (_BatchController.isBatching) {
         _BatchController.enqueue(_emitNow);
       } else {
@@ -416,6 +491,10 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     if (_dirty || !_hasValue) {
       _recompute();
     }
+    if (!_hasLastNotified && _hasValue) {
+      _lastNotifiedValue = _cachedValue;
+      _hasLastNotified = true;
+    }
     _listeners.add(listener);
   }
 
@@ -430,10 +509,8 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
       return;
     }
     _disposed = true;
-    for (final dep in _dependencies) {
-      dep.removeListener(_onDependencyChanged);
-    }
-    _dependencies.clear();
+    _detachAllDependencies();
     _listeners.clear();
+    _dirtyListeners.clear();
   }
 }
