@@ -129,18 +129,36 @@ abstract class LxStore implements LxDisposable {
       return;
     }
     _disposed = true;
-    try {
-      onDispose();
-    } finally {
-      for (final teardown in _teardowns.reversed) {
-        teardown();
+    // Every teardown and owned disposable runs regardless of earlier failures,
+    // so a single faulty callback can never leak the remaining resources.
+    // Failures are reported after the full cleanup pass completes.
+    final errors = <({String source, Object error, StackTrace stackTrace})>[];
+    void capture(String source, void Function() body) {
+      try {
+        body();
+      } on Object catch (error, stackTrace) {
+        errors.add((source: source, error: error, stackTrace: stackTrace));
       }
-      _teardowns.clear();
-      for (final disposable in _disposables.reversed) {
-        disposable.dispose();
-      }
-      _disposables.clear();
-      LxStateEngine.notifyDispose(this);
     }
+
+    capture('LxStore.onDispose', onDispose);
+    final teardowns = List<void Function()>.of(_teardowns);
+    _teardowns.clear();
+    for (final teardown in teardowns.reversed) {
+      capture('LxStore.teardown', teardown);
+    }
+    final disposables = List<LxDisposable>.of(_disposables);
+    _disposables.clear();
+    for (final disposable in disposables.reversed) {
+      capture('LxStore.dispose(${disposable.runtimeType})', disposable.dispose);
+    }
+    for (final failure in errors) {
+      LxStateEngine.reportError(
+        failure.source,
+        failure.error,
+        failure.stackTrace,
+      );
+    }
+    LxStateEngine.notifyDispose(this);
   }
 }

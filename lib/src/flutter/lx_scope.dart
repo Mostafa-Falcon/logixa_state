@@ -88,7 +88,15 @@ class LxScope<T extends LxDisposable> extends StatefulWidget
   static T? maybeOf<T extends LxDisposable>(BuildContext context) {
     final inherited = context
         .getInheritedWidgetOfExactType<_LxInheritedScope<T>>();
-    return inherited?.store;
+    if (inherited == null) {
+      return null;
+    }
+    // Lazy scopes build the inherited widget with a null snapshot; create the
+    // store on first lookup so `maybeOf`/`readLx` also trigger lazy creation.
+    if (inherited.store == null) {
+      inherited.state._ensureStore();
+    }
+    return inherited.state.store;
   }
 
   /// Looks up the nearest ancestor store of type [T] and registers [context] to
@@ -99,7 +107,10 @@ class LxScope<T extends LxDisposable> extends StatefulWidget
     if (inherited == null) {
       throw FlutterError('No LxScope<$T> found in widget ancestry.');
     }
-    return inherited.store ??
+    if (inherited.store == null) {
+      inherited.state._ensureStore();
+    }
+    return inherited.state.store ??
         (throw FlutterError('LxScope<$T> failed to create its store.'));
   }
 
@@ -235,6 +246,11 @@ class _LxScopeState<T extends LxDisposable> extends State<LxScope<T>> {
 
   @override
   Widget build(BuildContext context) => _LxInheritedScope<T>(
+    // Snapshot the store instance into the inherited widget so that
+    // `updateShouldNotify` can compare the previous snapshot with the new
+    // one. Comparing `state.store` on both sides would always be identical
+    // because both widgets share the same State object.
+    store: _store,
     state: this,
     child: widget.child,
   );
@@ -243,20 +259,18 @@ class _LxScopeState<T extends LxDisposable> extends State<LxScope<T>> {
 class _LxInheritedScope<T extends LxDisposable> extends InheritedWidget {
   const _LxInheritedScope({
     required this.state,
+    required this.store,
     required super.child,
   });
 
   final _LxScopeState<T> state;
 
-  /// Ensures lazy store creation has happened before returning the snapshot.
-  T? get store {
-    state._ensureStore();
-    return state.store;
-  }
+  /// Store instance exposed when this inherited widget was built.
+  final T? store;
 
   @override
   bool updateShouldNotify(covariant _LxInheritedScope<T> oldWidget) =>
-      !identical(oldWidget.state.store, state.store);
+      !identical(oldWidget.store, store);
 }
 
 class _LxScopeFactoryEntry<T extends LxDisposable> implements LxScopeEntry {

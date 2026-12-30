@@ -177,7 +177,17 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable {
     final snapshot = List<LxVoidCallback>.of(_listeners);
     for (final listener in snapshot) {
       if (!_disposed && _listeners.contains(listener)) {
-        listener();
+        // Listener isolation: one faulty subscriber must not prevent the
+        // remaining subscribers from receiving the notification.
+        try {
+          listener();
+        } on Object catch (error, stackTrace) {
+          LxStateEngine.reportError(
+            'LxSignal.listener(${debugLabel ?? 'LxSignal'})',
+            error,
+            stackTrace,
+          );
+        }
       }
     }
   }
@@ -269,8 +279,11 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
   T _recomputeBody() {
     _isComputing = true;
     final nextDependencies = <LxListenable>{};
+    var succeeded = false;
     try {
       final nextValue = LxDependencyTracker.track(nextDependencies, _compute);
+      // Sync dependencies only after a successful evaluation so a failed
+      // branch never leaves the computed subscribed to stale dependencies.
       _syncDependencies(nextDependencies);
       final changed = !_hasValue || !_equals(_cachedValue, nextValue);
       if (changed && _hasValue) {
@@ -287,6 +300,7 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
       _cachedValue = nextValue;
       _hasValue = true;
       _dirty = false;
+      succeeded = true;
       return _cachedValue;
     } catch (error, stackTrace) {
       LxStateEngine.notifyError(
@@ -298,7 +312,22 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
       rethrow;
     } finally {
       _isComputing = false;
+      // On failure the computed must not be left subscribed to dependencies
+      // that may have been read before the throw. Detach them so a recovery
+      // re-subscribes cleanly on the next read; a listener-driven change also
+      // stays dirty until the failure is resolved.
+      if (!succeeded) {
+        _detachAllDependencies();
+        _dirty = true;
+      }
     }
+  }
+
+  void _detachAllDependencies() {
+    for (final dep in _dependencies) {
+      dep.removeListener(_onDependencyChanged);
+    }
+    _dependencies.clear();
   }
 
   void _syncDependencies(Set<LxListenable> nextDependencies) {
@@ -331,7 +360,23 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     final previous = _hasValue ? _cachedValue : null;
     final hadValue = _hasValue;
     _dirty = true;
-    final next = _recompute();
+    final T next;
+    try {
+      next = _recompute();
+    } on Object catch (error, stackTrace) {
+      // A failed eager recomputation must not escape into the emitting
+      // signal's listener loop. The computed stays dirty so the next read
+      // retries, and downstream listeners are notified to surface the error.
+      _dirty = true;
+      LxStateEngine.notifyError(
+        _owner,
+        error,
+        stackTrace,
+        label: debugLabel ?? 'LxComputed',
+      );
+      _emitNow();
+      return;
+    }
     if (!hadValue || !_equals(previous as T, next)) {
       if (_BatchController.isBatching) {
         _BatchController.enqueue(_emitNow);
@@ -348,7 +393,17 @@ class LxComputed<T> implements LxReadable<T>, LxDisposable {
     final snapshot = List<LxVoidCallback>.of(_listeners);
     for (final listener in snapshot) {
       if (!_disposed && _listeners.contains(listener)) {
-        listener();
+        // Listener isolation: one faulty subscriber must not prevent the
+        // remaining subscribers from receiving the notification.
+        try {
+          listener();
+        } on Object catch (error, stackTrace) {
+          LxStateEngine.reportError(
+            'LxSignal.listener(${debugLabel ?? 'LxSignal'})',
+            error,
+            stackTrace,
+          );
+        }
       }
     }
   }

@@ -34,7 +34,13 @@ abstract final class _BatchController {
       final callbacks = List<LxVoidCallback>.of(_pendingNotifications);
       _pendingNotifications.clear();
       for (final callback in callbacks) {
-        callback();
+        // Batch callback isolation: a failing callback must not abort the
+        // flush of the remaining pending notifications.
+        try {
+          callback();
+        } on Object catch (error, stackTrace) {
+          LxStateEngine.reportError('LxBatch.flush', error, stackTrace);
+        }
       }
     }
   }

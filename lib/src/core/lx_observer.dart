@@ -150,16 +150,55 @@ abstract final class LxStateEngine {
   )?
   onObserverError;
 
+  /// Called when a reactive listener, batch callback, computed evaluator, or
+  /// teardown callback throws.
+  ///
+  /// Listener failures are isolated: one faulty subscriber never prevents the
+  /// remaining subscribers, batch callbacks, or disposal steps from running.
+  /// The failure is reported here instead of propagating into the reactive
+  /// pipeline.
+  static void Function(
+    String event,
+    Object error,
+    StackTrace stackTrace,
+  )?
+  onListenerError;
+
+  /// Central error-reporting hook used by every isolation point.
+  ///
+  /// Forwarded to [onListenerError] when set, otherwise to [onObserverError]
+  /// so existing telemetry configured for observer failures also captures
+  /// listener failures. Never throws.
+  static void reportError(String event, Object error, StackTrace stackTrace) {
+    final listenerHook = onListenerError;
+    if (listenerHook != null) {
+      try {
+        listenerHook(event, error, stackTrace);
+      } on Object {
+        // A faulty error hook must never break the isolation guarantee.
+      }
+      return;
+    }
+    final observerHook = onObserverError;
+    if (observerHook != null) {
+      try {
+        observerHook(event, error, stackTrace);
+      } on Object {
+        // A faulty error hook must never break the isolation guarantee.
+      }
+    }
+  }
+
   /// Runs [body] with observer isolation.
   ///
   /// Any error thrown by the observer is swallowed and forwarded to
-  /// [onObserverError], so the state transition that triggered the
-  /// notification always completes.
+  /// [reportError], so the state transition that triggered the notification
+  /// always completes.
   static void _isolate(String event, void Function() body) {
     try {
       body();
     } on Object catch (error, stackTrace) {
-      onObserverError?.call(event, error, stackTrace);
+      reportError(event, error, stackTrace);
     }
   }
 
