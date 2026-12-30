@@ -173,6 +173,12 @@ class CartStore extends LxStore with LxBlocMixin<CartState, CartAction> {
 it to the store's `autoDispose`, so `store.state`, `store.value`,
 `store.dispatch(action)` and `store.transitions` work out of the box.
 
+Dispatching from inside `onTransition` or a synchronous `bloc.stream` listener
+is safe: the nested action is queued and drained in FIFO order after the
+current transition is emitted, and every transition's `currentState` is the
+state actually committed by the previous one. The outer `dispatch` call still
+returns the state produced by its own action.
+
 ### 4. Undo / redo history (`LxHistory`)
 
 ```dart

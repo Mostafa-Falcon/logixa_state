@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:logixa_state/src/core/lx_async.dart';
 import 'package:logixa_state/src/core/lx_disposable.dart';
@@ -90,6 +91,17 @@ class LxBloc<State, Action> implements LxDisposable {
 
   bool _disposed = false;
 
+  /// Pending dispatches queued while a transition is being emitted.
+  ///
+  /// A listener or `onTransition` hook may call [dispatch] again (for example
+  /// a middleware that reacts to a login action by dispatching a fetch). The
+  /// reentrant call is queued instead of recursing so every transition is
+  /// emitted in FIFO order and each `currentState` is the state the previous
+  /// transition actually committed. Callers of the outer dispatch still receive
+  /// the state produced by their own action, not the queued one.
+  final ListQueue<Action> _pendingActions = ListQueue<Action>();
+  bool _isDispatching = false;
+
   /// Broadcast stream of all transitions produced by [dispatch].
   Stream<LxTransition<State, Action>> get stream =>
       _transitionController.stream;
@@ -136,6 +148,34 @@ class LxBloc<State, Action> implements LxDisposable {
   }
 
   State _dispatchBody(Action action) {
+    // Reentrant dispatch: a middleware, `onTransition` hook or synchronous
+    // stream listener called `dispatch` while this transition is still being
+    // emitted. Queue it and let the outer loop drain it in FIFO order, so
+    // `currentState` of every transition is the state actually committed by
+    // the previous one. The queued action's result is not returned to the
+    // reentrant caller (its caller is a listener, not the original caller).
+    if (_isDispatching) {
+      _pendingActions.addLast(action);
+      return _state.peek();
+    }
+    _isDispatching = true;
+    try {
+      final result = _reduceAndEmit(action);
+      // Drain nested dispatches after the outer transition has been emitted.
+      // Each queued action re-enters `_reduceAndEmit` and may queue more.
+      while (_pendingActions.isNotEmpty && !_disposed) {
+        _reduceAndEmit(_pendingActions.removeFirst());
+      }
+      return result;
+    } finally {
+      _isDispatching = false;
+      if (_disposed) {
+        _pendingActions.clear();
+      }
+    }
+  }
+
+  State _reduceAndEmit(Action action) {
     final current = _state.peek();
     final next = _reduceWithMiddleware(_middleware)(current, action);
     final transition = LxTransition<State, Action>(

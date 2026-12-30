@@ -142,6 +142,74 @@ void main() {
           expect(reportedErrors.single, isA<StateError>());
         },
       );
+
+      test(
+        'LxBloc queues reentrant dispatches in FIFO order and chains '
+        'currentState correctly',
+        () {
+          final transitions = <LxTransition<int, int>>[];
+          late final LxBloc<int, int> bloc;
+          bloc = LxBloc<int, int>(
+            initialState: 0,
+            reducer: (state, action) => state + action,
+            onTransition: (transition) {
+              transitions.add(transition);
+              // A hook that dispatches again must not recurse: the nested
+              // action is queued and applied after the current transition.
+              if (transition.action == 1) {
+                bloc.dispatch(10);
+              }
+              if (transition.action == 10) {
+                bloc.dispatch(100);
+              }
+            },
+          );
+          addTearDown(bloc.dispose);
+
+          final outerResult = bloc.dispatch(1);
+
+          // The outer call returns the state produced by its own action.
+          expect(outerResult, 1);
+          // Nested actions ran in FIFO order after the outer one.
+          expect(bloc.value, 111);
+          expect(
+            transitions.map((t) => t.action).toList(),
+            <int>[1, 10, 100],
+          );
+          expect(
+            transitions.map((t) => t.currentState).toList(),
+            <int>[0, 1, 11],
+          );
+          expect(
+            transitions.map((t) => t.state).toList(),
+            <int>[1, 11, 111],
+          );
+        },
+      );
+
+      test(
+        'LxBloc drains queued reentrant dispatches even when a listener '
+        'dispatches from the synchronous stream',
+        () {
+          final seen = <int>[];
+          final bloc = LxBloc<int, int>(
+            initialState: 0,
+            reducer: (state, action) => state + action,
+          );
+          addTearDown(bloc.dispose);
+
+          bloc.stream.listen((transition) {
+            seen.add(transition.state);
+            if (transition.action == 2) {
+              bloc.dispatch(5);
+            }
+          });
+
+          bloc.dispatch(2);
+          expect(seen, <int>[2, 7]);
+          expect(bloc.value, 7);
+        },
+      );
     },
   );
 }
