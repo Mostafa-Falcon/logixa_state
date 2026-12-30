@@ -143,13 +143,24 @@ class LxBloc<State, Action> implements LxDisposable {
       action: action,
       state: next,
     );
-    // Commit the state **before** broadcasting the transition. The stream is
-    // a synchronous broadcast, so a listener that reads `bloc.value` or
-    // `bloc.read()` inside its handler must observe `next`, not the previous
-    // state. `_onTransition` is a lifecycle hook that only reports, so it can
-    // run first without breaking that invariant.
-    _onTransition?.call(transition);
+    // Commit the state **before** invoking either `_onTransition` or the
+    // synchronous broadcast stream, so every observer reading `bloc.value` or
+    // `bloc.read()` observes `next`, not the previous state. Errors thrown by
+    // `_onTransition` are isolated to `LxStateEngine.reportError` so they
+    // never abort the dispatch or drop stream notifications.
     _state.value = next;
+    final transitionCallback = _onTransition;
+    if (transitionCallback != null) {
+      try {
+        transitionCallback(transition);
+      } on Object catch (error, stackTrace) {
+        LxStateEngine.reportError(
+          'LxBloc.onTransition(${debugLabel ?? 'LxBloc'})',
+          error,
+          stackTrace,
+        );
+      }
+    }
     if (!_transitionController.isClosed) {
       _transitionController.add(transition);
     }

@@ -36,27 +36,33 @@ void main() {
         expect(history.transitions, isEmpty);
       });
 
-      test('LxBloc processes interleaved async dispatches deterministically in '
-          'FIFO arrival order', () async {
+      test('LxBloc applies dispatches in the exact order they arrive, even '
+          'when they come from interleaved async callbacks', () async {
         final bloc = LxBloc<List<int>, int>(
           initialState: const <int>[],
           reducer: (state, action) =>
               List<int>.unmodifiable(<int>[...state, action]),
         );
 
-        await Future.wait([
-          Future<void>.delayed(
-            const Duration(milliseconds: 2),
-            () => bloc.dispatch(1),
-          ),
-          Future<void>.delayed(
-            const Duration(milliseconds: 1),
-            () => bloc.dispatch(2),
-          ),
-          Future<void>(() => bloc.dispatch(3)),
-        ]);
+        // Dispatch order is controlled explicitly with completers: the
+        // previous wall-clock delays (1ms vs 2ms) could complete in either
+        // order on a loaded machine and made this test flaky.
+        final firstArrived = Completer<void>();
+        final secondArrived = Completer<void>();
 
-        expect(bloc.value, const <int>[3, 2, 1]);
+        final slow = firstArrived.future.then((_) => bloc.dispatch(1));
+        final middle = secondArrived.future.then((_) => bloc.dispatch(2));
+        final fast = Future<void>.value().then((_) => bloc.dispatch(3));
+
+        // 3 is dispatched synchronously in its microtask; 1 and 2 only after
+        // the completers fire, in that order.
+        await fast;
+        firstArrived.complete();
+        await slow;
+        secondArrived.complete();
+        await middle;
+
+        expect(bloc.value, const <int>[3, 1, 2]);
         bloc.dispose();
       });
 
@@ -85,6 +91,55 @@ void main() {
           expect(query.data, 'fresh-2');
 
           query.dispose();
+        },
+      );
+
+      test(
+        'LxBloc commits next state before onTransition and isolates throwing '
+        'callbacks',
+        () {
+          final reportedErrors = <Object>[];
+          final seenValueInHook = <int>[];
+          final previousListenerHook = LxStateEngine.onListenerError;
+          LxStateEngine.onListenerError = (event, error, stackTrace) {
+            reportedErrors.add(error);
+          };
+          addTearDown(
+            () => LxStateEngine.onListenerError = previousListenerHook,
+          );
+
+          final bloc = LxBloc<int, int>(
+            initialState: 0,
+            reducer: (state, action) => state + action,
+            onTransition: (transition) {
+              seenValueInHook.add(transition.state);
+              if (transition.action == 99) {
+                throw StateError('observer crash');
+              }
+            },
+          );
+          addTearDown(bloc.dispose);
+
+          late final LxBloc<int, int> selfObservingBloc;
+          int? valueSeenDuringHook;
+          selfObservingBloc = LxBloc<int, int>(
+            initialState: 10,
+            reducer: (state, action) => state + action,
+            onTransition: (transition) {
+              valueSeenDuringHook = selfObservingBloc.value;
+            },
+          );
+          addTearDown(selfObservingBloc.dispose);
+
+          selfObservingBloc.dispatch(5);
+          expect(valueSeenDuringHook, 15);
+          expect(selfObservingBloc.value, 15);
+
+          // Throwing inside onTransition still commits state and reports error.
+          bloc.dispatch(99);
+          expect(bloc.value, 99);
+          expect(seenValueInHook, <int>[99]);
+          expect(reportedErrors.single, isA<StateError>());
         },
       );
     },
