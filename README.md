@@ -24,7 +24,7 @@ Predictable, scoped reactive state management for Dart & Flutter from **Logixa D
 
 ```yaml
 dependencies:
-  logixa_state: ^1.3.2
+  logixa_state: ^1.4.0
 ```
 
 ```dart
@@ -328,7 +328,61 @@ switch (result) {
 }
 ```
 
-### 9. Flutter helpers
+### 9. App shell (`LxMaterialApp` + `LxAppBootstrap` + breakpoints)
+
+`LxMaterialApp` is the standard Logixa application shell. It replaces the
+hand-written `GetMaterialApp` start-up code: locale, text direction, theme
+mode, localization delegates and a `builder` hook all come from live Logixa
+state.
+
+```dart
+final bootstrap = LxAppBootstrap(timeout: const Duration(seconds: 10));
+bootstrap.addAll([
+  LxInitTask(name: 'settings', run: () => settings.load()),
+  LxInitTask(name: 'session', run: () => auth.restoreSession()),
+]);
+await bootstrap.ready(); // concurrent, per-task timeout, rollback on failure
+
+LxMaterialApp(
+  title: 'TEMO STORE ERP',
+  theme: AppTheme.light(),
+  darkTheme: AppTheme.dark(),
+  themeBinding: LxThemeBinding(
+    isDark: () => themeController.isDark,
+    setDark: themeController.setDark,
+    listen: themeController.addListener,
+    unlisten: themeController.removeListener,
+  ),
+  i18n: i18n,
+  supportedLocales: const [Locale('ar', 'EG'), Locale('en', 'US')],
+  builder: (context, child) => LxBreakpoints.wrap(context, child),
+  home: const HomePage(),
+);
+```
+
+- **Start-up state:** `bootstrap.state` is an immutable `LxStartupState`
+  (`phase`, `tasks`, `completedCount`, `progress`, `error`, `errorTaskName`,
+  `elapsed`). Read it inside `LxWatch` to build a splash screen; `ready()` is
+  idempotent and joins an in-flight run.
+- **Rollback:** when one task fails, completed tasks run their `rollback` in
+  reverse order and are marked `rolledBack`.
+- **Localization:** `LxMaterialApp` installs the SDK
+  `GlobalMaterialLocalizations` / `GlobalWidgetsLocalizations` /
+  `GlobalCupertinoLocalizations` delegates. They are intentionally the
+  `package:flutter/material.dart` brand: the standalone `material_ui` /
+  `cupertino_ui` delegates register a different type and leave `ar-EG` without
+  support (Tooltip and dialog lookups crash) while the UI still builds from
+  `material.dart`. Migrate delegates together with the whole UI.
+- **Locale helpers:** `i18n.isRtl`, `i18n.localeCode`, `i18n.trySetLocale(...)`
+  (non-throwing) and `LxI18n.resolveSystemLocale(deviceLocales, supported)`.
+- **Breakpoints:** `LxBreakpoint` is a half-open `[start, end)` band;
+  `lxDefaultBreakpoints` mirrors the `responsive_framework` `MOBILE` /
+  `TABLET` / `DESKTOP` / `WIDE` ranges (`0-600-900-1400-infinity`).
+  `LxBreakpointScope` overrides the ranges for a subtree and
+  `LxBreakpoints.ofContext(context)` / `LxBreakpoints.nameOf(context)` read
+  the active layout.
+
+### 10. Flutter helpers
 
 - `LxAsyncBuilder<T>` — renders `LxAsyncState<T>` loading/data/error without
   manual flags.
@@ -338,7 +392,7 @@ switch (result) {
 - `LxScope(lazy: true)` / `LxProvider` — defer store creation until first lookup.
 - `LxSelector<T, R>` — rebuilds only when the selected slice changes.
 
-### 10. Wire Global Audit Logging (Optional `logixa_logger` bridge)
+### 11. Wire Global Audit Logging (Optional `logixa_logger` bridge)
 
 `LxStateEngine.observer` is a single global hook receiving four lifecycle
 events — `state.create`, `state.change`, `state.error`, `state.dispose` — each

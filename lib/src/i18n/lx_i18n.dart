@@ -77,6 +77,20 @@ class LxI18n {
     _locale.value = next;
   }
 
+  /// Switches the active locale and returns `true` when the locale changed.
+  ///
+  /// Unlike [setLocale], an unsupported locale is ignored (returns `false`)
+  /// instead of throwing, so callers such as system-locale observers can pass
+  /// whatever the OS reports without pre-filtering.
+  bool trySetLocale(LxLocale next) {
+    if (_supportedLocales.isNotEmpty && !_supportedLocales.any(next.sameAs)) {
+      return false;
+    }
+    if (_locale.peek().sameAs(next)) return false;
+    _locale.value = next;
+    return true;
+  }
+
   /// Translates [key] with [args] using the current locale.
   ///
   /// Reads the locale reactively, so calling [t] inside an `LxWatch` builder
@@ -101,4 +115,50 @@ class LxI18n {
 
   /// BCP-47 code of the language for the active locale (`ar-EG` -> `ar`).
   String get languageCode => _locale.peek().languageCode;
+
+  /// BCP-47 tag of the active locale (`ar-EG`, `en-US`).
+  String get localeCode => _locale.peek().code;
+
+  /// Whether the active locale reads right-to-left (`ar`, `he`, `fa`, `ur`).
+  bool get isRtl => rtlLanguages.contains(languageCode);
+
+  /// Language codes that are written right-to-left.
+  static const Set<String> rtlLanguages = <String>{
+    'ar',
+    'arc',
+    'ckb',
+    'dv',
+    'fa',
+    'he',
+    'iw',
+    'ks',
+    'ku',
+    'ps',
+    'sd',
+    'ug',
+    'ur',
+    'yi',
+  };
+
+  /// Resolves the startup locale from the OS hint list.
+  ///
+  /// The first entry whose [LxLocale.code] (full tag) or language code matches
+  /// a supported locale wins: `ar-EG` prefers `ar-EG` then any `ar*` entry.
+  /// Falls back to [LxLocale.en] when nothing matches, without throwing.
+  static LxLocale resolveSystemLocale(
+    List<LxLocale> deviceLocales,
+    List<LxLocale> supported,
+  ) {
+    for (final device in deviceLocales) {
+      // Exact tag match wins first (e.g. `ar-EG` over `ar-SA`).
+      for (final candidate in supported) {
+        if (candidate.sameAs(device)) return candidate;
+      }
+      // Then any supported locale sharing the language code.
+      for (final candidate in supported) {
+        if (candidate.languageCode == device.languageCode) return candidate;
+      }
+    }
+    return LxLocale.en;
+  }
 }

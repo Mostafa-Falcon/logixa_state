@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.4.0
+
+- **App shell (`LxMaterialApp`).** One widget replaces the hand-written
+  `GetMaterialApp` boilerplate: title, light/dark themes, `themeMode` from an
+  `LxThemeBinding`, reactive `locale` + text direction from `LxI18n`, the SDK
+  `GlobalMaterial/Widgets/CupertinoLocalizations.delegate` set (kept
+  deliberately so `ar-EG` keeps working on Flutter 3.50+ while the UI still
+  builds from `package:flutter/material.dart`), and a `builder` hook for a
+  breakpoints wrapper. Adds `flutter_localizations` (SDK) as a dependency.
+- **Startup bootstrap (`LxAppBootstrap`).** `LxInitTask`s run concurrently with
+  a per-task `timeout`, completed siblings roll back in reverse order when one
+  task fails, `ready()` is idempotent and joins in-flight runs, and a live
+  `LxStartupState` (phase, per-task progress, error, elapsed) is published on
+  `stateSignal` for splash screens.
+- **Responsive breakpoints (`LxBreakpoint`, `LxBreakpoints`,
+  `LxBreakpointScope`).** The `MOBILE` / `TABLET` / `DESKTOP` / `WIDE`
+  ranges of `responsive_framework` with half-open contiguous bands, scoped
+  through the widget tree so screens can drop that dependency.
+- **`LxThemeBinding`.** Callback projection from any theme controller to
+  `ThemeMode` without coupling `logixa_state` to the design system.
+- **`LxI18n` helpers.** `trySetLocale` (non-throwing), `localeCode`, `isRtl`
+  and `resolveSystemLocale` (device hints -> supported locale, `en` fallback).
+- All new Dart (`src/core`, `src/i18n`) stays Flutter-free; tests: 18 new
+  cases in `test/app_shell_test.dart`.
+
 ## 1.3.2
 
 - **Diamond dependency glitch eliminated.** A derived value with two paths to
