@@ -128,8 +128,10 @@ void _benchComputedFanout() {
     });
   }
   sw.stop();
-  print('computed fanout: 1000 nodes x 100 batch rounds '
-      '${sw.elapsedMilliseconds} ms');
+  print(
+    'computed fanout: 1000 nodes x 100 batch rounds '
+    '${sw.elapsedMilliseconds} ms',
+  );
 
   for (final c in computedNodes) {
     c.dispose();

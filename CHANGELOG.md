@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.1
+
+- **Pub.dev static analysis back to 160/160 after 1.5.0.** The 1.5.0 archive was
+  cut from a Windows working tree whose files still had CRLF line endings for
+  part of `lib/`, so the formatter on pub.dev flagged three files
+  (`lx_devtools.dart`, `lx_test.dart`, `lx_select.dart`) and deducted 10
+  points. All sources are normalized to LF (matching `.gitattributes`) and
+  formatted with the canonical output, and `tool/benchmark.dart` is formatted
+  too so a full-tree `dart format .` check is clean.
+
 ## 1.5.0
 
 - **Fine-grained rebuilds (`context.select`).** `BuildContext.select<T, R>`

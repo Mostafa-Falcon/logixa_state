@@ -24,7 +24,7 @@ Predictable, scoped reactive state management for Dart & Flutter from **Logixa D
 
 ```yaml
 dependencies:
-  logixa_state: ^1.5.0
+  logixa_state: ^1.5.1
 ```
 
 ```dart
