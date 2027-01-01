@@ -24,7 +24,7 @@ Predictable, scoped reactive state management for Dart & Flutter from **Logixa D
 
 ```yaml
 dependencies:
-  logixa_state: ^1.4.0
+  logixa_state: ^1.5.0
 ```
 
 ```dart
@@ -399,7 +399,6 @@ LxMaterialApp(
 - `LxSelector<T, R>` — rebuilds only when the selected slice changes.
 
 ### 11. Wire Global Audit Logging (Optional `logixa_logger` bridge)
-
 `LxStateEngine.observer` is a single global hook receiving four lifecycle
 events — `state.create`, `state.change`, `state.error`, `state.dispose` — each
 with a structured context map. Point it at a logger module:
@@ -422,6 +421,85 @@ LxStateEngine.observer = LxCallbackStateObserver((event, data, {error, stackTrac
 callback. `LxStateChange.toStructuredMap()` produces the `context` payload
 (`label`, `owner`, `previous`, `next`, `timestamp`).
 
+### 12. Fine-grained rebuilds (`context.select`)
+
+Rebuild only the widget that depends on a slice of state:
+
+```dart
+class CartBadge extends StatelessWidget {
+  const CartBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final count = context.select<CartStore, int>((store) => store.items.value.length);
+    return Text('$count');
+  }
+}
+```
+
+The widget rebuilds only when the projected value changes. Pass `equals` for
+value-object projections (`equals: (a, b) => a.id == b.id`).
+
+### 13. Effects (`LxEffect`)
+
+Run side effects that track the signals they read:
+
+```dart
+final stop = LxEffect.watch(() {
+  // runs now, then again whenever `theme.value` changes
+  logger.debug('theme changed to ${theme.value}');
+});
+// later: stop();
+```
+
+`LxEffect.watchScheduled` defers re-runs to a microtask, coalescing bursts of
+mutations into one run. Conditional branches are tracked: signals that were
+only read on an untaken branch stop being dependencies.
+
+### 14. Persistence (`LxPersist`)
+
+Bind signals to any key/value store (shared preferences, a file, SQLite):
+
+```dart
+final persist = LxPersist(store: SharedPrefsPersistStore(prefs))
+  ..bind('theme', themeMode)
+  ..bind('token', authToken);
+await persist.restore(); // applies stored values without echoing writes
+```
+
+Writes are debounced (300 ms by default), serialized per key (a newer value
+never loses to an older in-flight write), and failure-isolated: storage errors
+go to `onError` and `LxStateEngine.reportError` and never reach the signal.
+Call `flush()` before disposing to persist a pending write.
+
+### 15. DevTools (`LxDevTools`)
+
+```dart
+final devtools = LxDevTools(capacity: 500)..install();
+// ... app activity ...
+print(devtools.exportJson(pretty: true));
+devtools.dispose(); // uninstalls and restores the previous observer
+```
+
+`LxDevTools` chains to the previously installed observer, so existing
+telemetry keeps working. Each event carries a sequence number, timestamp,
+label, owner type and before/after values.
+
+### 16. Testing helpers (`LxTest`)
+
+```dart
+final recorder = LxTest.record(counter);
+counter.value = 1;
+expect(recorder.values, [1]);
+recorder.dispose();
+
+final changes = LxTest.captureChanges(() => counter.value = 2);
+expect(changes.single.nextValue, 2);
+```
+
+`LxTest.record`, `captureChanges`, `valuesDuring` and `disposeAll` are pure
+Dart and work in any test runner.
+
 ## API Map
 
 | Area | Types | Import |
@@ -431,11 +509,13 @@ callback. `LxStateChange.toStructuredMap()` produces the `context` payload
 | Reducer pipeline | `LxBloc`, `LxBlocMixin`, `LxTransition`, `LxMiddleware` | `core.dart` |
 | Collections & history | `LxItems`, `LxHistory`, `LxSignalFamily` | `core.dart` |
 | Store lifecycle | `LxStore`, `LxDisposable`, `autoDispose` | `core.dart` |
-| Observability | `LxStateEngine`, `LxStateObserver`, `LxStateChange` | `core.dart` |
+| Observability | `LxStateEngine`, `LxStateObserver`, `LxStateChange`, `LxDevTools` | `core.dart` |
+| Persistence | `LxPersist`, `LxPersistStore`, `LxMemoryPersistStore` | `core.dart` |
+| Effects & testing | `LxEffect`, `LxTest`, `LxRecorder`, `LxNotification` | `core.dart` |
 | Commands | `LxCommand`, `LxCommandVoid`, `LxCommandState` (Idle/Running/Success/Failure) | `core.dart` |
 | Localization | `LxI18n`, `LxTranslations`, `LxLocale` | `core.dart` |
 | Localization (Flutter) | `LxI18nScope`, `LxTranslate`, `LxText`, `context.tr` | `package:logixa_state/logixa_state.dart` |
-| Flutter bindings | `LxScope`, `LxProvider`, `LxMultiScope`, `LxWatch`, `LxSelector`, `LxAsyncBuilder`, `LxConsumer`, `LxListener` | `package:logixa_state/logixa_state.dart` |
+| Flutter bindings | `LxScope`, `LxProvider`, `LxMultiScope`, `LxWatch`, `LxSelector`, `LxAsyncBuilder`, `LxConsumer`, `LxListener`, `context.select` | `package:logixa_state/logixa_state.dart` |
 
 <!-- LOGIXA:ECOSYSTEM -->
 ## Part of the Logixa ecosystem

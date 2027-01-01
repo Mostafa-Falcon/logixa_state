@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0
+
+- **Fine-grained rebuilds (`context.select`).** `BuildContext.select<T, R>`
+  subscribes a widget to a single projection of a store, so a rebuild only
+  happens when that slice actually changes — unrelated signals no longer
+  rebuild the whole screen. Custom `equals` is supported for value-object
+  projections.
+- **Effects (`LxEffect`).** `LxEffect.watch` / `LxEffect.watchScheduled` run a
+  side effect immediately, track the signals it reads (including conditional
+  branches), and re-run it coalesced on change; `stop()` is idempotent.
+- **Persistence (`LxPersist` + `LxPersistStore` + `LxMemoryPersistStore`).**
+  Bind signals to any key/value backend with debounced, per-key serialized,
+  failure-isolated writes. `restore()` applies stored values without echoing
+  them back to storage, corrupted values are reported and skipped, and `flush()`
+  bypasses the debounce window.
+- **Testing helpers (`LxTest` + `LxRecorder` + `LxNotification`).**
+  `record`, `captureChanges`, `valuesDuring` and `disposeAll` for asserting
+  reactive behaviour in any test runner.
+- **DevTools (`LxDevTools`).** A dev-only observer that chains to the previous
+  observer, records create/change/error/dispose events into a bounded ring
+  buffer, and exports them as JSON for logs or a debug screen.
+- **Disposed-signal guard.** Writing to a disposed `LxSignal` is now inert in
+  both debug and release builds instead of throwing or leaking.
+- Expanded `tool/benchmark.dart` (signal writes, batch coalescing, computed
+  chains, fanout, projection).
+
 ## 1.4.0
 
 - **App shell (`LxMaterialApp`).** One widget replaces the hand-written

@@ -18,8 +18,11 @@ export 'src/core/lx_bloc.dart';
 export 'src/core/lx_bootstrap.dart';
 export 'src/core/lx_collections.dart';
 export 'src/core/lx_command.dart';
+export 'src/core/lx_devtools.dart';
 export 'src/core/lx_disposable.dart';
+export 'src/core/lx_effect.dart';
 export 'src/core/lx_observer.dart';
+export 'src/core/lx_persist.dart';
 export 'src/core/lx_query.dart';
 export 'src/core/lx_reactive.dart'
     show
@@ -33,3 +36,4 @@ export 'src/core/lx_reactive.dart'
         LxVoidCallback,
         LxWritable,
         lxUntracked;
+export 'src/core/lx_test.dart';

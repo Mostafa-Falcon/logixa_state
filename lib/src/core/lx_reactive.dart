@@ -43,6 +43,7 @@ abstract interface class LxWritable<T> implements LxReadable<T> {
 }
 
 final List<Set<LxListenable>?> _trackingStack = <Set<LxListenable>?>[];
+final List<Set<LxListenable>> _writeTrackingStack = <Set<LxListenable>>[];
 
 /// Internal reactive dependency tracking helpers shared across core/Flutter.
 abstract final class LxDependencyTracker {
@@ -60,6 +61,21 @@ abstract final class LxDependencyTracker {
     }
   }
 
+  /// Runs [action] while collecting every `LxWritable` written inside it into
+  /// [written]. Used by reactive effects to re-run even when the effect never
+  /// reads the value it writes.
+  static T trackWrites<T>(
+    Set<LxListenable> written,
+    T Function() action,
+  ) {
+    _writeTrackingStack.add(written);
+    try {
+      return action();
+    } finally {
+      _writeTrackingStack.removeLast();
+    }
+  }
+
   /// Registers [source] into the active tracking collector, if one exists.
   static void reportRead(LxListenable source) {
     if (_trackingStack.isEmpty) {
@@ -67,6 +83,14 @@ abstract final class LxDependencyTracker {
     }
     final active = _trackingStack.last;
     active?.add(source);
+  }
+
+  /// Registers [source] into the active write collector, if one exists.
+  static void reportWrite(LxListenable source) {
+    if (_writeTrackingStack.isEmpty) {
+      return;
+    }
+    _writeTrackingStack.last.add(source);
   }
 }
 
@@ -126,13 +150,16 @@ class LxSignal<T> implements LxWritable<T>, LxDisposable, _LxDirtySource {
 
   @override
   set value(T nextValue) {
+    // Disposed signals are inert: a late write (for example an in-flight
+    // async callback that settled after the owning scope unmounted) must
+    // never mutate `_value`, notify observers or throw in release builds.
     if (_disposed) {
-      assert(false, 'Cannot mutate a disposed LxSignal($debugLabel).');
       return;
     }
     if (_equals(_value, nextValue)) {
       return;
     }
+    LxDependencyTracker.reportWrite(this);
     final previous = _value;
     _value = nextValue;
     LxStateEngine.notifyChange(
